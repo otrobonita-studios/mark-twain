@@ -61,10 +61,10 @@ Nothing in the repo is a credential. Actions secrets:
 
 | Name | Required | What it is |
 |---|---|---|
-| `X_API_KEY` | For a live post, and for the weekly read | OAuth 1.0a consumer key |
-| `X_API_SECRET` | Same | Consumer secret |
-| `X_ACCESS_TOKEN` | Same | User token for @TwainMkII. The follow list requires this, not an app-only bearer. |
-| `X_ACCESS_TOKEN_SECRET` | Same | User token secret |
+| `X_CLIENT_ID` | For a live post, and for the weekly read | OAuth 2.0 client id from the "Mark the Poster" app |
+| `X_CLIENT_SECRET` | Same | OAuth 2.0 client secret |
+| `X_REFRESH_TOKEN` | Once, as the bootstrap | The refresh token from `authorize.js`, minted while logged in as @TwainMkII |
+| `X_TOKEN_KEY` | Same | 32 random bytes (`openssl rand -base64 32`). Encrypts the rotated refresh token in the state branch |
 | `ANTHROPIC_API_KEY` | No, but it is the matcher when set. Already added to this repo. | Claude. Default model `claude-haiku-5-5`. |
 | `SOCIAL_COMMENT_ENABLED` | To leave dry-run. The value must be `true`. | Enable flag. Weekly issues are opened either way. X writes wait for this. |
 | `DEEPSEEK_API_KEY` | No | Optional. Used only when Anthropic is unset, or when `LLM_PROVIDER=deepseek`. |
@@ -79,7 +79,9 @@ Nothing in the repo is a credential. Actions secrets:
 
 ## Schedule
 
-`.github/workflows/social-comment.yml` runs at minute 13 of every hour. `.github/workflows/social-comment-replies.yml` runs Mondays at 09:47 UTC. They share a concurrency group so they do not publish the state branch at the same time.
+`.github/workflows/social-comment.yml` runs at minute 13 of every hour. `.github/workflows/social-comment-replies.yml` runs Mondays at 09:47 UTC. They share one concurrency group, `social-comment`, so they cannot refresh the rotating token at the same time. A refresh that fails, or a token that belongs to anyone but @TwainMkII, stops the job before a post.
+
+X access tokens last about two hours, and each refresh invalidates the previous refresh token. The new one is encrypted with `X_TOKEN_KEY` and written to `social-comment-state` before any post. `X_REFRESH_TOKEN` is only the first copy. After a successful run it is stale. Do not run a second copy of the agent with that same secret.
 
 The state file lives on `social-comment-state`, not on `main`. Both jobs have to be on the default branch before GitHub will cron them.
 
@@ -100,13 +102,27 @@ The state file lives on `social-comment-state`, not on `main`. Both jobs have to
 
 ## Go live
 
-1. At console.x.com, under @TwainMkII, create a pay-per-use app with user auth set to read and write. Generate the access token after write is on. Buy a few dollars of credits. There is nothing to "turn the free tier on."
-2. Follow the accounts the weekly job should watch. If you follow nobody, the seed list is used.
-3. Add the four X secrets. `ANTHROPIC_API_KEY` is already on the repo, so the matcher uses Claude. Leave `SOCIAL_COMMENT_ENABLED` unset.
-4. Merge so both workflow files are on the default branch.
-5. Run **Twain social comment** by hand. It dry-runs a post from RSS and does not call X. Read the log.
-6. Run **Twain weekly replies** by hand once you are willing to spend about $0.29. It opens issues. It does not write to X while dry-run is on.
-7. When the posts and the issues look right, set `SOCIAL_COMMENT_ENABLED` to `true`. The next chosen minute can post, up to twice in the window. A summoned mention, at most one a week, can be answered by the API.
+The app "Mark the Poster" cannot mint OAuth 1.0a user tokens. Use OAuth 2.0. The token has to be @TwainMkII. A token that says "For @Otrobonita" is the wrong account.
+
+1. In the X console, the user-auth settings for the app need the callback `https://mark.otrobonita.com/x-callback` and the scopes `tweet.read`, `tweet.write`, `users.read`, `follows.read`, and `offline.access`. That callback is already registered. If you would rather the helper catch the redirect itself, also add `http://127.0.0.1:8787/callback` and run the helper with `--listen`.
+2. On your own machine, logged into x.com as **@TwainMkII**:
+
+   ```bash
+   export X_CLIENT_ID="the client id"
+   export X_CLIENT_SECRET="the client secret"
+   node agents/social-comment/authorize.js
+   # or, after adding the localhost callback: node agents/social-comment/authorize.js --listen
+   ```
+
+   Open the printed URL in that same browser. Approve. Copy the full redirect URL from the address bar, even if the page itself is blank, and paste it into the prompt. The script prints `@TwainMkII` and one refresh token. If it prints any other handle, do not save the token.
+3. In the repo's Actions secrets, set `X_CLIENT_ID`, `X_CLIENT_SECRET`, `X_REFRESH_TOKEN` (the line the script printed), and `X_TOKEN_KEY` (`openssl rand -base64 32`). `ANTHROPIC_API_KEY` is already set. Leave `SOCIAL_COMMENT_ENABLED` unset. The old `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, and `X_ACCESS_TOKEN_SECRET` are not used by this app. They remain only as a legacy path for an app old enough to have OAuth 1.0a.
+4. Follow the accounts the weekly job should watch, from @TwainMkII.
+5. Merge so both workflow files are on the default branch.
+6. Run **Twain social comment** by hand. It dry-runs a post from RSS and does not call X.
+7. Run **Twain weekly replies** by hand once you accept the roughly $0.29 read. The first run spends the bootstrap refresh token and stores the replacement, encrypted, on `social-comment-state`.
+8. When the log and the issues look right, set `SOCIAL_COMMENT_ENABLED` to `true`.
+
+Do not delete the state branch after that first weekly run. The only working refresh token is in that encrypted file. If a run says the token rotated but could not be stored, run `authorize.js` again as @TwainMkII and replace `X_REFRESH_TOKEN`.
 
 Delete `agent-state.json` on `social-comment-state` only before the first real post, and only if the dry-run judgments should be forgotten.
 

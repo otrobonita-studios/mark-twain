@@ -9,10 +9,11 @@ const { loadState, saveState } = require("./lib/state");
 const { fetchItems } = require("./lib/sources");
 const { completeText, selectLlm } = require("./lib/llm");
 const { postTweet } = require("./lib/x-post");
-const { readXCredentials } = require("./lib/oauth");
+const { acquireXUser } = require("./lib/x-oauth2");
+const { publishStateFile } = require("./lib/publish-state");
 const { openReviewIssue } = require("./lib/issues");
 const { runPipeline } = require("./lib/pipeline");
-const { replyPolicyFromEnv } = require("./lib/reply-policy");
+const { accountHandle, replyPolicyFromEnv } = require("./lib/reply-policy");
 const { prepareScheduledRun, postsInSlot, slotForInstant, utcWeekId } = require("./lib/schedule");
 const { matchLocally } = require("./lib/local-matcher");
 
@@ -100,8 +101,24 @@ minutes and reads RSS only.
     }
   }
 
-  if (config.source === "x") readXCredentials(env);
   const remoteLlm = usesRemoteLlm(env);
+  let xSession = null;
+  async function ensureX() {
+    if (xSession) return xSession;
+    xSession = await acquireXUser({
+      env,
+      state,
+      fetchImpl: globalThis.fetch,
+      expectedHandle: accountHandle(config),
+      persist: async () => {
+        saveState(statePath, state);
+        publishStateFile(ROOT);
+      },
+    });
+    return xSession;
+  }
+  const oauth2 = String(env.X_CLIENT_ID || "").trim();
+  if (config.source === "x" && oauth2) await ensureX();
 
   console.log(JSON.stringify({
     event: "start",
@@ -115,7 +132,13 @@ minutes and reads RSS only.
     replies,
   }));
 
-  const items = await fetchItems(config, { env, fetchImpl: globalThis.fetch, state, now });
+  const items = await fetchItems(config, {
+    env,
+    fetchImpl: globalThis.fetch,
+    state,
+    now,
+    accessToken: xSession ? xSession.accessToken : undefined,
+  });
   let results = [];
   let finished = false;
   try {
@@ -134,7 +157,15 @@ minutes and reads RSS only.
           ? completeText({ ...prompt, env, fetchImpl: globalThis.fetch })
           : matchLocally({ corpus, item: prompt.item })
       ),
-      postTweet: (text, meta = {}) => postTweet(text, { ...meta, env, fetchImpl: globalThis.fetch }),
+      postTweet: async (text, meta = {}) => {
+        const session = oauth2 ? await ensureX() : null;
+        return postTweet(text, {
+          ...meta,
+          env,
+          fetchImpl: globalThis.fetch,
+          accessToken: session ? session.accessToken : undefined,
+        });
+      },
       openIssue: (review) => openReviewIssue({ env, review, fetchImpl: globalThis.fetch }),
       save: () => saveState(statePath, state),
       log: (event) => console.log(JSON.stringify({ event: "decision", ...event })),
