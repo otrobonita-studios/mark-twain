@@ -1,5 +1,7 @@
 # Misattributions — DO NOT USE
 
+This is the only blocklist. An earlier copy lived at the folder root and was shorter; the two were merged here and the root copy removed, so a run cannot consult the shorter list by accident. Every quoted line from both copies is kept below.
+
 These are famous quotes the internet routinely credits to Mark Twain that he almost certainly never said or wrote. They are dangerous precisely *because* they are witty, quotable, and feel exactly like him — which is why they spread, and why a news-matching system would be tempted to reach for them.
 
 **None of these may ever be output by the skill, in any form — not verbatim, not paraphrased, not "fixed."** If an input seems to beg for one of these, that is the strongest possible signal to SKIP, not to bend the rules.
