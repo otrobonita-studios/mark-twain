@@ -1,0 +1,75 @@
+name: Twain weekly replies
+
+on:
+  schedule:
+    # Once a week, Monday 09:47 UTC. Not on the :13 mark, so it does not
+    # start in the same minute as the hourly post job. They share a
+    # concurrency group and will not write the state branch at the same time.
+    - cron: "47 9 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run even if SOCIAL_COMMENT_ENABLED is true"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: social-comment
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Restore posted-log
+        run: sh agents/social-comment/scripts/restore-state.sh
+
+      - name: Read the watch list and open review issues
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ secrets.DEEPSEEK_MODEL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+          SOCIAL_COMMENT_ENABLED: ${{ secrets.SOCIAL_COMMENT_ENABLED }}
+          SOCIAL_COMMENT_OPEN_ISSUES: "true"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            node agents/social-comment/run.js --replies --dry-run
+          else
+            node agents/social-comment/run.js --replies
+          fi
+
+      - name: Upload posted-log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-comment-state
+          path: agents/social-comment/state
+          if-no-files-found: ignore
+
+      - name: Publish posted-log branch
+        if: always()
+        env:
+          SOCIAL_COMMENT_PERSIST_STATE: "true"
+        run: sh agents/social-comment/scripts/persist-state.sh
