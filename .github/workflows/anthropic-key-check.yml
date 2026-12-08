@@ -1,0 +1,52 @@
+name: Anthropic key check
+
+# Temporary. Confirms the repository secret is accepted.
+# Prints only an HTTP status and an error type. Never prints the key.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [cursor/social-comment-split-9847]
+    paths: [".github/workflows/anthropic-key-check.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: One cheap models list
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -eu
+          if [ -z "${ANTHROPIC_API_KEY}" ]; then
+            echo "result: failure"
+            echo "http_status: 0"
+            echo "error_type: missing_secret"
+            exit 1
+          fi
+          code="$(curl -sS -o /tmp/anthropic-body.txt -w "%{http_code}" \
+            -H "x-api-key: ${ANTHROPIC_API_KEY}" \
+            -H "anthropic-version: 2023-06-01" \
+            --max-time 30 \
+            "https://api.anthropic.com/v1/models?limit=1")"
+          echo "http_status: ${code}"
+          if [ "${code}" = "200" ]; then
+            echo "result: success"
+            exit 0
+          fi
+          python3 - << 'PY'
+          import json
+          print("result: failure")
+          try:
+              data = json.load(open("/tmp/anthropic-body.txt"))
+          except Exception:
+              print("error_type: unparsed")
+              raise SystemExit(0)
+          err = data.get("error") if isinstance(data, dict) else None
+          kind = err.get("type") if isinstance(err, dict) else None
+          print("error_type:", kind or "unknown")
+          PY
+          exit 1
