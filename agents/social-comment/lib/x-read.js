@@ -2,6 +2,7 @@
 
 const crypto = require("crypto");
 const { signRequest, readXCredentials } = require("./oauth");
+const { oauth2Ready } = require("./x-oauth2");
 const { accountHandle } = require("./reply-policy");
 
 const API = "https://api.x.com/2";
@@ -13,6 +14,9 @@ function apiBase(env) {
 
 function readAuthorization(url, deps) {
   if (deps.accessToken) return `Bearer ${deps.accessToken}`;
+  if (oauth2Ready(deps.env, deps.state)) {
+    throw new Error("OAuth 2.0 is configured, but this read had no user access token. Refusing to use OAuth 1.0a.");
+  }
   const credentials = readXCredentials(deps.env || {});
   const timestamp = Math.floor((deps.now || new Date()).getTime() / 1000);
   const nonce = crypto.randomBytes(16).toString("hex");
@@ -106,14 +110,14 @@ async function resolveSeed(env, handles, deps) {
  * The accounts @TwainMkII follows, cached for a day. An empty follow list
  * falls back to the seed handles in config.
  */
-async function watchAccounts(config, { env, fetchImpl, state, now }) {
+async function watchAccounts(config, { env, fetchImpl, state, now, accessToken }) {
   const clock = now || new Date();
   const maxAgeHours = Number(config.followingMaxAgeHours);
   const maxAgeMs = (Number.isFinite(maxAgeHours) && maxAgeHours > 0 ? maxAgeHours : 24) * 60 * 60 * 1000;
   const maxAccounts = Number.isInteger(config.maxAccounts) && config.maxAccounts > 0
     ? config.maxAccounts
     : 12;
-  const deps = { env, fetchImpl, now: clock, maxAccounts };
+  const deps = { env, fetchImpl, state, now: clock, maxAccounts, accessToken };
   const alreadyFresh = cacheFresh(state.following, clock, maxAgeMs);
   let error = null;
   if (!alreadyFresh) {
@@ -228,10 +232,10 @@ async function fetchSearch(query, config, deps) {
     .filter((item) => item && item.summary);
 }
 
-async function fetchXItems(config, { env, fetchImpl, state, now }) {
+async function fetchXItems(config, { env, fetchImpl, state, now, accessToken }) {
   const clock = now || new Date();
-  const { accounts } = await watchAccounts(config, { env, fetchImpl, state, now: clock });
-  const deps = { env, fetchImpl, now: clock };
+  const { accounts } = await watchAccounts(config, { env, fetchImpl, state, now: clock, accessToken });
+  const deps = { env, fetchImpl, state, now: clock, accessToken };
   const items = [];
   const errors = [];
   for (const account of accounts) {
