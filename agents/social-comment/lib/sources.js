@@ -2,6 +2,7 @@
 
 const fs = require("fs");
 const crypto = require("crypto");
+const { fetchXItems } = require("./x-read");
 
 const USER_AGENT = "TwainMkII-social-comment/1.0 (+https://mark.otrobonita.com)";
 
@@ -178,7 +179,12 @@ function fetchFile(config) {
   return sortAndLimit(rows.map(normalizeItem), config.maxItems);
 }
 
+async function fetchX(config, deps) {
+  return fetchXItems(config, deps);
+}
+
 const SOURCES = {
+  x: fetchX,
   rss: fetchRss,
   newsapi: fetchNewsApi,
   file: fetchFile,

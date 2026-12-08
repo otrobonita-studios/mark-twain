@@ -5,7 +5,8 @@ const { signRequest, readXCredentials } = require("./oauth");
 
 const DEFAULT_URL = "https://api.x.com/2/tweets";
 
-async function postTweet(text, { env, fetchImpl, now }) {
+async function postTweet(text, options = {}) {
+  const { env, fetchImpl, now, inReplyToTweetId, quoteTweetId } = options;
   const credentials = readXCredentials(env);
   const url = (env.X_API_URL || DEFAULT_URL).trim();
   const timestamp = Math.floor((now || new Date()).getTime() / 1000);
@@ -20,6 +21,11 @@ async function postTweet(text, { env, fetchImpl, now }) {
     nonce,
     timestamp,
   });
+  const body = { text };
+  if (quoteTweetId) body.quote_tweet_id = String(quoteTweetId);
+  if (inReplyToTweetId) {
+    body.reply = { in_reply_to_tweet_id: String(inReplyToTweetId) };
+  }
   const fetchFn = fetchImpl || globalThis.fetch;
   const res = await fetchFn(url, {
     method: "POST",
@@ -27,7 +33,7 @@ async function postTweet(text, { env, fetchImpl, now }) {
       Authorization: authorization,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ text }),
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) {

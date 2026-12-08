@@ -4,11 +4,16 @@ const { buildPrompt } = require("./prompt");
 const { parseMatcherOutput } = require("./parse");
 const { evaluateMatch } = require("./guard");
 const {
-  utcDay,
   quoteAlreadyPosted,
   storyAlreadySettled,
-  postsToday,
 } = require("./state");
+const { slotForInstant, postsInSlot } = require("./schedule");
+const {
+  replyAllowed,
+  holdReason,
+  replyMeta,
+  conversationUsed,
+} = require("./reply-policy");
 
 function remember(state, storyId, disposition, at) {
   state.seen[storyId] = { disposition, at };
@@ -20,6 +25,8 @@ function reviewRecord({ item, verdict, parsed, at, reason }) {
     title: item.title,
     url: item.url || "",
     summary: String(item.summary || "").slice(0, 500),
+    authorUsername: item.authorUsername || "",
+    conversationId: item.conversationId || null,
     quoteId: verdict.quoteId,
     quote: verdict.quote,
     work: verdict.entry.work,
@@ -78,22 +85,54 @@ async function runPipeline({
   openIssue,
   save,
   log = () => {},
+  replyPolicy,
 }) {
+  const policy = replyPolicy || { tier: "self-serve", mode: "reply", allowAny: false };
   const clock = now || new Date();
-  const today = utcDay(clock);
+  const today = slotForInstant(clock).id;
   const at = clock.toISOString();
   const results = [];
-  let postedToday = postsToday(state, today, live);
+  let postedToday = postsInSlot(state, today, live);
+  const ordered = [...items].sort((a, b) => Number(Boolean(b.summoned)) - Number(Boolean(a.summoned)));
 
-  for (const item of items) {
+  for (const item of ordered) {
     if (state.capped[item.id] === today) {
       results.push({ disposition: "capped", storyId: item.id, reason: "Daily cap already applied to this story." });
       log({ disposition: "capped", storyId: item.id, reason: "already capped today" });
       continue;
     }
+    if (item.protected || item.replyLimited) {
+      remember(state, item.id, "ineligible", at);
+      const reason = item.protected
+        ? "Protected account or protected post."
+        : "Replies on this post are limited.";
+      results.push({ disposition: "ineligible", storyId: item.id, reason });
+      log({ disposition: "ineligible", storyId: item.id, reason });
+      continue;
+    }
     if (storyAlreadySettled(state, item.id, live)) {
       results.push({ disposition: "deduped_story", storyId: item.id });
       log({ disposition: "deduped_story", storyId: item.id });
+      continue;
+    }
+    if (conversationUsed(state, item.conversationId)) {
+      remember(state, item.id, "deduped_conversation", at);
+      results.push({
+        disposition: "deduped_conversation",
+        storyId: item.id,
+        reason: "This conversation already has a reply.",
+      });
+      log({ disposition: "deduped_conversation", storyId: item.id });
+      continue;
+    }
+    if (postedToday >= config.dailyPostCap) {
+      state.capped[item.id] = today;
+      results.push({
+        disposition: "capped",
+        storyId: item.id,
+        reason: `Daily cap of ${config.dailyPostCap} is spent.`,
+      });
+      log({ disposition: "capped", storyId: item.id, reason: "daily cap already spent" });
       continue;
     }
 
@@ -184,6 +223,30 @@ async function runPipeline({
       continue;
     }
 
+    if (!replyAllowed(item, policy)) {
+      const reason = holdReason(item, policy);
+      results.push(await queueReview({
+        state, item, verdict, parsed, at, reason, openIssue, log,
+      }));
+      state.posts.push({
+        storyId: item.id,
+        quoteId: verdict.quoteId,
+        quote: verdict.quote,
+        text: verdict.postText,
+        tweetId: null,
+        dryRun: !live,
+        held: true,
+        slotId: today,
+        conversationId: item.conversationId || null,
+        targetUrl: item.url || "",
+        createdAt: at,
+      });
+      postedToday += 1;
+      if (save) await save();
+      continue;
+    }
+
+    const meta = replyMeta(item, policy);
     if (!live) {
       state.posts.push({
         storyId: item.id,
@@ -192,6 +255,10 @@ async function runPipeline({
         text: verdict.postText,
         tweetId: null,
         dryRun: true,
+        held: false,
+        slotId: today,
+        conversationId: item.conversationId || null,
+        targetUrl: item.url || "",
         createdAt: at,
       });
       remember(state, item.id, "dry_run", at);
@@ -212,7 +279,7 @@ async function runPipeline({
       continue;
     }
 
-    const posted = await postTweet(verdict.postText);
+    const posted = await postTweet(verdict.postText, meta);
     state.posts.push({
       storyId: item.id,
       quoteId: verdict.quoteId,
@@ -220,6 +287,10 @@ async function runPipeline({
       text: verdict.postText,
       tweetId: posted.tweetId,
       dryRun: false,
+      held: false,
+      slotId: today,
+      conversationId: item.conversationId || null,
+      targetUrl: item.url || "",
       createdAt: at,
     });
     remember(state, item.id, "posted", at);

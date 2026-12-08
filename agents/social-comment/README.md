@@ -1,30 +1,89 @@
 # Social comment — @TwainMkII
 
-The account posts rarely, and only when a line I actually wrote sits down beside the day's news as if it had been waiting for it. Everything else is silence. Silence has never libeled anyone.
+The account does not start conversations. It answers them. A line I actually wrote is attached, as a reply, to someone else's post, and only when the line fits. Everything else is silence.
 
-This folder is the unattended runner for that habit. It fetches a few news items, asks an LLM to follow `SKILL.md`, and then **checks the answer in code**. A quote is posted only when all of these are true:
+This folder is that runner. It reads posts from the accounts @TwainMkII follows, asks an LLM to follow `SKILL.md`, and then **checks the answer in code**. A reply is sent only when all of these are true:
 
 - The run is live. Dry-run is the default.
-- The matcher returned `Confidence: strong`. `borderline` is held for a person. `SKIP` posts nothing.
+- The matcher returned `Confidence: strong`. `borderline` is held for a person. `SKIP` sends nothing.
 - The quote is an exact, character-for-character string in `references/quote-corpus.json`.
 - The quote is not on the blocklist in `references/misattributions.md`.
-- The same quote has not already been posted, and the same story has not already been posted.
-- The day's cap is not spent. The default cap is **1**.
-- The post is at most 280 characters, and the framing names no living person.
+- This post and this conversation have not already been answered.
+- The day's cap is not spent. The default cap is **1** reply per Stockholm window.
+- The reply is at most 280 characters. The text names no living person and contains no @mention. The reply is attached with `in_reply_to_tweet_id`, which is the mechanic. The words do not repeat the name.
+- X will actually accept the write. On a self-serve plan that means the other author mentioned @TwainMkII or quoted one of its posts. See below.
 
-A failure of the verbatim check or the blocklist is dropped and written to the log. It is not queued, because a queue is where a tired human might post it anyway.
+A failure of the verbatim check or the blocklist is dropped and written to the log. It is not queued.
+
+## What it replies to
+
+The watch list is whoever @TwainMkII follows. The runner reads that list with the account's own user token and caches it in the state file for 24 hours (`followingMaxAgeHours`). Follow or unfollow in the X app and the next day's run steers itself. Protected accounts are skipped.
+
+If the follow list is empty, or the read fails and there is no cache, it uses the seed in `config.json`:
+
+- `@elonmusk`
+- `@sama`
+- `@peterthiel`
+- `@PalantirTech`
+
+Alex Karp has no verified personal X account. He is not in the seed. `@PalantirTech` is the company account.
+
+`searches` in `config.json` is an optional list of recent-search queries. It is empty. Leave it empty unless you want the extra read cost.
+
+`source` can still be `rss`, `newsapi`, or `file`. Those do not produce X replies. The default is `x`.
+
+Posts from protected accounts, and posts whose reply setting is not "everyone", are skipped before the model is called. Retweets and replies are not candidates. Original posts and quote-posts are.
+
+## X API: what is allowed, and what it costs
+
+Checked against X's developer changelog and the public pay-per-use rate card as described in December 2026. X says prices can change. The Developer Console is the final word. `docs.x.com` refused an automated fetch, so the figures below are the ones repeated by the rate card and the 23 February 2026 changelog, not a live scrape of the console.
+
+**Plan that can read the follow list and the timelines:** pay-per-use (self-serve). There is no monthly subscription. You buy credits. The same four OAuth 1.0a user secrets sign the reads and the writes. No bearer token is required.
+
+| Action | Price |
+|---|---|
+| User read (`/2/users/me`, `/2/users/by`) | $0.010 each |
+| Following read | $0.010 per account returned |
+| Post read (a timeline post or a search hit) | $0.005 each |
+| Reply that the author summoned | $0.010 |
+| Any other post create | $0.015 |
+| Post create that contains a URL | $0.200 (this runner does not do that) |
+
+Reads of the same resource are deduplicated inside a UTC day. The hourly job does not read anything until the chosen minute, so the bill is one pass per window, not 24.
+
+Default caps are 12 accounts and 5 posts each (the timeline endpoint's minimum page is 5). One such day:
+
+- `users/me`: $0.010
+- following page of 12: $0.120
+- 12 timelines × 5 posts: $0.300
+
+About **$0.43 a day, about $13 a month**, plus one write if a reply is actually sent. Follow fewer people and the following charge drops, because `max_results` is capped at `maxAccounts`. A seed-only day is four user reads plus four timelines: about $0.14 a day.
+
+**Replies to strangers are blocked on that plan.** Since 23 February 2026, self-serve (pay-per-use, and the older Free, Basic, and Pro tiers) may call `POST /2/tweets` with `reply.in_reply_to_tweet_id` only when the author @mentioned the replier or quoted one of the replier's posts. Otherwise X returns 403. Enterprise is exempt. X staff have described this as expected, not an account flag you can lift.
+
+**Quote-posts are not the fallback.** Since the April 2026 price change, `quote_tweet_id` is Enterprise-only. A self-serve quote is rejected. Putting the post's URL in the text would be a $0.200 write and is not a quote. This runner does not do it.
+
+What the runner does instead:
+
+- If the post summoned @TwainMkII, it replies. That write is allowed on pay-per-use.
+- If `X_API_TIER=enterprise`, it replies to the watch list. Set `X_REPLY_MODE=quote` only in that case, if you would rather quote than reply.
+- Otherwise a strong match is held: a `twain-review` issue with the target link and the verbatim line. Reply by hand in the X app. The app is not under the API rule. The hold spends the day's cap, so a later cron run does not queue another one.
+
+Enterprise has no public monthly price. It is a sales conversation with X.
+
+Rate limits are not the constraint at this volume. Recent search allows hundreds of requests per 15 minutes. One timeline request per followed account, once a day, is far under that.
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `SKILL.md` | The matcher spec. The model is given this text. |
-| `references/quote-corpus.json` | The only quotes that may be posted. |
-| `references/misattributions.md` | The only blocklist. The shorter copy that used to sit at the folder root was merged in here and removed. |
+| `references/quote-corpus.json` | The only quotes that may be used. |
+| `references/misattributions.md` | The only blocklist. |
 | `twain-quote-matcher.skill` | The skill package. It carries the same three files. |
-| `config.json` | Source, feeds, cap, length limits. |
+| `config.json` | Watch-list caps, seed accounts, cap, length limits. |
 | `run.js` | The runner. `node agents/social-comment/run.js` |
-| `state/agent-state.json` | Posted-log, review queue, and memory of stories already judged. Created on the first run. Gitignored on `main`. |
+| `state/agent-state.json` | Posted-log, review queue, follow-list cache, and the chosen minute. Gitignored on `main`. |
 
 ## Secrets
 
@@ -32,101 +91,72 @@ Set these in the environment, or as GitHub Actions secrets. Nothing in this fold
 
 | Name | When it is required | What it is |
 |---|---|---|
-| `DEEPSEEK_API_KEY` | Every run that matches a story. `LLM_API_KEY` is accepted as an alias. | DeepSeek key. The same key the rest of this repo uses. |
+| `DEEPSEEK_API_KEY` | Every run that matches a post. `LLM_API_KEY` is accepted as an alias. | DeepSeek key. The same key the rest of this repo uses. |
+| `X_API_KEY` | Every run that reads or writes X, including dry-run. | OAuth 1.0a consumer key for @TwainMkII. |
+| `X_API_SECRET` | Same. | Consumer secret. |
+| `X_ACCESS_TOKEN` | Same. | User access token. Reading "who I follow" requires this user token, not an app-only bearer. |
+| `X_ACCESS_TOKEN_SECRET` | Same. | User access token secret. |
 | `SOCIAL_COMMENT_ENABLED` | Only to leave dry-run. The value must be the string `true`. | The enable flag. |
-| `X_API_KEY` | Only when a run is live. | X API key (OAuth 1.0a consumer key) for @TwainMkII. |
-| `X_API_SECRET` | Only when a run is live. | X API secret. |
-| `X_ACCESS_TOKEN` | Only when a run is live. | User access token for @TwainMkII. |
-| `X_ACCESS_TOKEN_SECRET` | Only when a run is live. | User access token secret. |
-| `NEWS_API_KEY` | Only if `source` is `newsapi`. | NewsAPI.org key. The default source does not use it. |
-| `DEEPSEEK_MODEL` | Optional. | Overrides the model. Default is `deepseek-v4-flash`. |
+| `X_API_TIER` | Optional. Set to `enterprise` only if the app is on an Enterprise contract. | Unlocks unsolicited replies. |
+| `X_REPLY_MODE` | Optional. `reply` (default) or `quote`. `quote` is ignored unless the tier is enterprise. | Write shape. |
+| `NEWS_API_KEY` | Only if `source` is `newsapi`. | Not used by the default source. |
+| `DEEPSEEK_MODEL` | Optional. | Default `deepseek-v4-flash`. |
 
-`GITHUB_TOKEN` is provided by Actions. The workflow uses it to open a review issue and to publish the state branch. It is not a secret you create.
+`GITHUB_TOKEN` is provided by Actions. It opens review issues and publishes the state branch.
 
-Local LM Studio works the same way the rest of the repo does: set `LLM_PROVIDER=lmstudio`. Leave that unset in Actions.
+Local LM Studio still works: `LLM_PROVIDER=lmstudio`. Leave that unset in Actions.
 
-A missing `DEEPSEEK_API_KEY` is an error. The runner will not invent a plausible quote to fill the silence.
+A missing `DEEPSEEK_API_KEY` is an error, and it is raised before any paid X read. The runner will not invent a quote.
 
-## Configure the news source
+## Schedule
 
-The default is RSS, which costs nothing and needs no key. `config.json` lists two feeds: BBC World and NPR News. The run keeps the newest `maxItems` (default 5) across those feeds.
+The workflow runs every hour at minute 13 UTC. That minute is 13 in Stockholm as well, in both CET and CEST, because the offset is a whole hour either way.
 
-To point it somewhere else, edit `feeds` in `config.json`. Any RSS or Atom URL will do.
+Each window runs from **07:12** Stockholm time through **01:13** the next morning. The first time the job wakes in or just before that window, it stores one random minute inside it. Later hours do nothing until that minute, and they do not call X or the model. After the minute, one pass runs. A second hour in the same window finds the cap spent and returns. The cap is the window, not the UTC date, so a reply at 23:40 and another cron after midnight cannot both send.
 
-Two other sources are already wired:
+A hand-started run does not wait. It dry-runs unless you uncheck **Dry-run**. That reads X, so it spends credits. The scheduled job posts only when `SOCIAL_COMMENT_ENABLED` is `true`.
 
-- `file` — a JSON array of `{ "title", "summary", "url", "publishedAt" }`. Set `"source": "file"` and `"itemsFile": "path/to/items.json"`, or set `SOCIAL_COMMENT_SOURCE=file` and `SOCIAL_COMMENT_ITEMS_FILE`.
-- `newsapi` — NewsAPI top headlines. Set `"source": "newsapi"` and `NEWS_API_KEY`.
+Until `DEEPSEEK_API_KEY` and the four X secrets are set, a run that has reached its minute fails on purpose and replies to nobody. Hours spent waiting do not fail.
 
-`SOCIAL_COMMENT_SOURCE`, `SOCIAL_COMMENT_DAILY_CAP`, and `SOCIAL_COMMENT_MAX_ITEMS` override the file when they are set. A new source is a function added to `SOURCES` in `lib/sources.js`.
-
-## Run it
-
-From the repository root:
-
-```bash
-node agents/social-comment/run.js
-```
-
-That is a dry-run. It writes `state/agent-state.json` and prints one JSON line per decision. It does not call X.
-
-```bash
-node agents/social-comment/run.js --live
-```
-
-`--live` posts, and it still requires the four X credentials. `--dry-run` forces a dry-run even if `SOCIAL_COMMENT_ENABLED=true`, which is the safe way to look at a live configuration.
-
-```bash
-node --test agents/social-comment/test
-```
+The posted-log is restored from the branch `social-comment-state` and published back there. The log is not committed to `main`. The workflow has to be on the default branch before GitHub will cron it.
 
 ## What the log means
 
 | Disposition | Meaning |
 |---|---|
-| `posted` | A strong, verified line was sent to X. |
-| `dry_run` | The same line would have been sent. X was not called. |
-| `review` | Borderline, or a strong line whose framing was not safe to post alone. |
-| `skip` | The matcher declined. Nothing is queued. |
+| `posted` | A strong, verified line was sent as a reply. |
+| `dry_run` | The same reply would have been sent. X was not written. |
+| `review` | Borderline, unsafe framing, or a strong line X will not accept on this plan. The issue links to the target post. |
+| `skip` | The matcher declined. |
 | `dropped` | The quote was not an exact corpus line, or it matched the blocklist. |
-| `deduped_story` | This story was already posted, skipped, dropped, or held. |
-| `deduped_quote` | This quote was already posted for real. |
-| `capped` | The day's cap is spent. The story is tried again on a later UTC day. |
-
-Review entries live in `state/agent-state.json` under `reviews`. On the scheduled workflow they also become a GitHub issue labeled `twain-review`. Closing the issue does not post. If you post one yourself, post the corpus line, not a repair of it.
-
-Framing that names a person, carries a handle or a hashtag, or runs long is held the same way. The quote is not trimmed to fit 280 characters. A line that does not fit is held.
-
-## Schedule
-
-`.github/workflows/social-comment.yml` runs once a day at 15:17 UTC, and whenever you start it by hand.
-
-- The scheduled run posts only when the secret `SOCIAL_COMMENT_ENABLED` is `true` **and** the X credentials and `DEEPSEEK_API_KEY` are set.
-- A hand-started run dry-runs unless you uncheck **Dry-run** on the form. That checkbox wins over the enable flag.
-- Until `DEEPSEEK_API_KEY` is set, the job fails on purpose and posts nothing.
-- The posted-log is restored from the branch `social-comment-state` at the start and published back there at the end. An artifact named `social-comment-state` is kept on the run as well. The log is not committed to `main`.
-
-The workflow has to be on the default branch before GitHub will run it on the cron.
+| `ineligible` | Protected post, or replies are limited. The model was not called. |
+| `deduped_story` | This post was already handled. |
+| `deduped_conversation` | This conversation already has a reply. |
+| `deduped_quote` | This quote was already sent. |
+| `capped` | This window's cap is spent. |
 
 ## Go live
 
-1. Create an app at the X developer portal under the @TwainMkII account, with user authentication set to read and write. Generate the access token **after** write permission is on, or the token will be born mute. Collect the API key, API secret, access token, and access token secret.
-2. In this GitHub repo, add Actions secrets: `DEEPSEEK_API_KEY`, `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`. Leave `SOCIAL_COMMENT_ENABLED` unset.
-3. Merge this so the workflow file is on the default branch.
-4. Run the workflow by hand. Read the log. Strong lines appear as `dry_run`. Borderline lines appear as `review` and, when the run is in Actions, as issues.
-5. When the dry-runs are the posts you would have signed, create the secret `SOCIAL_COMMENT_ENABLED` with the value `true`.
-6. The next scheduled run will post, up to the daily cap. A hand-started run stays a dry-run until you uncheck the box.
+1. In the X developer portal, under @TwainMkII, create an app on **pay-per-use** with user auth set to read and write. Generate the access token after write permission is on. Buy a small credit balance. Collect the API key, API secret, access token, and access token secret.
+2. Follow the accounts the agent should watch. If you follow nobody, the seed list is used.
+3. Add `DEEPSEEK_API_KEY` and the four X secrets. Leave `SOCIAL_COMMENT_ENABLED` unset. Leave `X_API_TIER` unset unless you have an Enterprise contract.
+4. Merge this so the workflow is on the default branch.
+5. Run the workflow by hand and read the log. Strong lines that X would accept show up as `dry_run`. Anything else worth a human shows up as `review`, with the target URL.
+6. When that is the behavior you want, set `SOCIAL_COMMENT_ENABLED` to `true`.
 
-To raise the cap without a code change, set the Actions variable `SOCIAL_COMMENT_DAILY_CAP`. The default of 1 is the one the skill asked for.
+On pay-per-use, step 6 sends a reply only when someone has mentioned or quoted @TwainMkII. Other strong matches stay in the review issues for a hand reply. Unsolicited replies from the API require Enterprise (`X_API_TIER=enterprise`).
 
-A story that was only previewed in dry-run can still be posted later, if it is still in the feed. A story that was skipped, dropped, or held is not reconsidered. A quote that was actually posted is never posted again. Delete `agent-state.json` on the `social-comment-state` branch only before the first real post, and only if you want those judgments forgotten. After a real post exists, deleting the file can post a line twice.
+To raise the cap, set the Actions variable `SOCIAL_COMMENT_DAILY_CAP`.
+
+A story that was only previewed can still be replied to later. A skip, a drop, a hold, or an ineligible post is not reconsidered. A quote that was actually sent is not sent again. Delete `agent-state.json` on `social-comment-state` only before the first real reply, and only if those judgments should be forgotten.
 
 ## Judgment calls
 
-- **RSS is the default wire.** BBC World and NPR are the feeds. Swap the URLs, or switch `source` to `newsapi` or `file`.
-- **The skill package now matches `references/`.** The zip used to carry a smaller, differently worded corpus. The guard enforces the corpus in this folder, so the package carries that file. Lines that existed only in the old package were left out of the live corpus.
-- **Unsafe framing is held for a person.** The verbatim quote is stored on the review as `safePost`. The runner does not invent a shorter post.
-- **State sits on `social-comment-state`**, so a daily log does not rebuild the Next.js site on every cron. If the publish step is rejected, allow GitHub Actions to push that branch.
-- **The day is UTC.** The cap resets at midnight UTC.
-- **Blocklist matching folds case, whitespace, and curly quotes.** Corpus matching does not. A single changed character is a drop.
-- **Names.** A two-word proper name in the framing is held, and so is a capitalized name taken from the story itself. A one-word name that appears in neither form can slip through. When that happens, add it to the story or hold the post by hand and, if it is a fake Twain line, add it to the blocklist.
+- **The follow list is the watch list.** The earlier preference for news organizations over private individuals does not apply. These are the accounts the owner follows, including the public figures in the seed.
+- **RSS remains in the code** for a manual `source` swap. It is not how replies are chosen.
+- **A strong match that the API would reject is held, not rewritten into a standalone post and not sent as a quote.**
+- **The reply text never @mentions the author.** The in-reply-to id is the whole of the mechanics.
+- **State sits on `social-comment-state`.** If that push is rejected, allow Actions to push the branch.
+- **The day is one Stockholm window**, 07:12 through 01:13 the next morning, not a UTC date.
+- **Blocklist matching folds case, whitespace, and curly quotes.** Corpus matching does not.
+- **Names.** A two-word proper name in the reply text is held, and so is a capitalized name taken from the post. A one-word name that appears in neither form can slip through.

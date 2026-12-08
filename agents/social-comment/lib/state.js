@@ -10,6 +10,8 @@ function emptyState() {
     reviews: [],
     seen: {},
     capped: {},
+    schedule: null,
+    following: null,
   };
 }
 
@@ -36,12 +38,8 @@ function saveState(file, state) {
   fs.renameSync(tmp, file);
 }
 
-function utcDay(date) {
-  return date.toISOString().slice(0, 10);
-}
-
 function quoteAlreadyPosted(state, quoteId) {
-  return state.posts.some((post) => post.quoteId === quoteId && post.dryRun === false);
+  return state.posts.some((post) => post.quoteId === quoteId && post.dryRun === false && !post.held);
 }
 
 function storyAlreadySettled(state, storyId, live) {
@@ -52,18 +50,10 @@ function storyAlreadySettled(state, storyId, live) {
   return true;
 }
 
-function postsToday(state, today, live) {
-  return state.posts.filter((post) => {
-    return post.createdAt.slice(0, 10) === today && post.dryRun === !live;
-  }).length;
-}
-
 module.exports = {
   emptyState,
   loadState,
   saveState,
-  utcDay,
   quoteAlreadyPosted,
   storyAlreadySettled,
-  postsToday,
 };

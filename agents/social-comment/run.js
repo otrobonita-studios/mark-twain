@@ -9,8 +9,11 @@ const { loadState, saveState } = require("./lib/state");
 const { fetchItems } = require("./lib/sources");
 const { completeText } = require("./lib/llm");
 const { postTweet } = require("./lib/x-post");
+const { readXCredentials } = require("./lib/oauth");
 const { openReviewIssue } = require("./lib/issues");
 const { runPipeline } = require("./lib/pipeline");
+const { replyPolicyFromEnv } = require("./lib/reply-policy");
+const { prepareScheduledRun, postsInSlot, slotForInstant } = require("./lib/schedule");
 
 const ROOT = __dirname;
 
@@ -24,10 +27,13 @@ function countResults(results) {
 
 async function main(argv = process.argv.slice(2), env = process.env) {
   if (argv.includes("--help") || argv.includes("-h")) {
-    console.log(`Usage: node agents/social-comment/run.js [--dry-run | --live]
+    console.log(`Usage: node agents/social-comment/run.js [--dry-run | --live] [--scheduled]
 
 Dry-run is the default. Nothing is posted unless you pass --live or set
 SOCIAL_COMMENT_ENABLED=true. --dry-run wins over both.
+
+--scheduled is what the hourly job passes. It waits for the minute chosen
+for this Stockholm window and does not read X or call the model before then.
 `);
     return 0;
   }
@@ -40,6 +46,30 @@ SOCIAL_COMMENT_ENABLED=true. --dry-run wins over both.
     || path.join(ROOT, "state", "agent-state.json");
   const state = loadState(statePath);
   const live = liveEnabled(env, argv);
+  const now = new Date();
+  const replyPolicy = replyPolicyFromEnv(env);
+
+  if (argv.includes("--scheduled")) {
+    const slot = slotForInstant(now);
+    const gate = prepareScheduledRun({
+      state,
+      now,
+      random: Math.random,
+      postsAlready: postsInSlot(state, slot.id, live),
+      cap: config.dailyPostCap,
+    });
+    saveState(statePath, state);
+    console.log(JSON.stringify({ event: "schedule", live, ...gate }));
+    if (!gate.proceed) return 0;
+  }
+
+  if (String(env.LLM_PROVIDER || "").trim().toLowerCase() !== "lmstudio") {
+    const key = String(env.DEEPSEEK_API_KEY || env.LLM_API_KEY || "").trim();
+    if (!key) {
+      throw new Error("DEEPSEEK_API_KEY is not set. Refusing to read sources or invent a match.");
+    }
+  }
+  if (config.source === "x") readXCredentials(env);
 
   console.log(JSON.stringify({
     event: "start",
@@ -51,7 +81,7 @@ SOCIAL_COMMENT_ENABLED=true. --dry-run wins over both.
     blocklist: blocklist.length,
   }));
 
-  const items = await fetchItems(config, { env, fetchImpl: globalThis.fetch });
+  const items = await fetchItems(config, { env, fetchImpl: globalThis.fetch, state, now });
   let results = [];
   try {
     results = await runPipeline({
@@ -62,9 +92,10 @@ SOCIAL_COMMENT_ENABLED=true. --dry-run wins over both.
       state,
       config,
       live,
-      now: new Date(),
+      now,
+      replyPolicy,
       complete: (prompt) => completeText({ ...prompt, env, fetchImpl: globalThis.fetch }),
-      postTweet: (text) => postTweet(text, { env, fetchImpl: globalThis.fetch }),
+      postTweet: (text, meta = {}) => postTweet(text, { ...meta, env, fetchImpl: globalThis.fetch }),
       openIssue: (review) => openReviewIssue({ env, review, fetchImpl: globalThis.fetch }),
       save: () => saveState(statePath, state),
       log: (event) => console.log(JSON.stringify({ event: "decision", ...event })),

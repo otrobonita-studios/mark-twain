@@ -25,13 +25,14 @@ async function openReviewIssue({ env, review, fetchImpl }) {
     }),
   }).catch(() => null);
 
-  const title = `Review: ${review.title}`.replace(/\s+/g, " ").trim().slice(0, 120);
+  const title = `Reply: ${review.title}`.replace(/\s+/g, " ").trim().slice(0, 120);
   const body = [
-    "A borderline match, or a strong one whose framing was not safe to post unattended.",
-    "Nothing has been posted. If you post it yourself, post only a verbatim corpus line, and do not name a living person.",
+    "A reply for @TwainMkII that was not sent automatically.",
+    "Nothing has been posted. If you reply yourself, reply with a verbatim corpus line, and do not name a living person. The reply link is enough; do not add an @mention.",
     "",
+    review.url ? `**Target post:** ${review.url}` : "**Target post:** missing",
+    review.authorUsername ? `**Account:** @${review.authorUsername}` : "",
     `**Story:** ${review.title}`,
-    review.url ? `**Link:** ${review.url}` : "",
     `**Reason held:** ${review.reason}`,
     `**Confidence:** ${review.confidence}`,
     "",
