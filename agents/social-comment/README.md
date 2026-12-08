@@ -30,11 +30,13 @@ If the post mentions @TwainMkII or quotes one of its posts, and the run is live,
 
 ## The matcher
 
-With no model key, matching is local. It scores the item's words against the corpus themes and returns a corpus quote, or SKIP. It cannot invent a line. The same guard still drops anything that is not an exact corpus string or that hits the blocklist.
+When `ANTHROPIC_API_KEY` is set, the matcher is Claude Haiku 5.5 (`claude-haiku-5-5`), at low effort. That is the current cheap model on Anthropic's docs: $0.10 per million input tokens and $0.50 per million output tokens while the prompt stays under 100,000 tokens. Override the id with `ANTHROPIC_MODEL`. The guard is unchanged: a line that is not an exact corpus string, or that hits the blocklist, is dropped.
 
-GitHub Models was the intended free default. GitHub retired it on **30 July 2026**: the playground, the catalog, and the inference API are gone, including `models: read` on a workflow token. There is no free model left behind that permission, so the workflow does not call it and does not ask for the permission.
+With no key at all, matching stays local. It only returns a corpus quote or SKIP.
 
-An optional override remains. Set `DEEPSEEK_API_KEY`, or set `LLM_API_KEY` with `LLM_BASE_URL` for any OpenAI-compatible endpoint, or `LLM_PROVIDER=lmstudio` on a machine that has one. Leave them unset in Actions.
+`LLM_PROVIDER=deepseek` or `openai`, or a `DEEPSEEK_API_KEY` / `LLM_API_KEY` without an Anthropic key, still selects those overrides. If both keys are present, Anthropic wins unless `LLM_PROVIDER` says otherwise.
+
+A rough month, at two post runs a day and one weekly reply run, with a few thousand tokens in and a short answer out: about **$0.20 to $0.50**. The prompt is far under the 100,000-token step where Haiku 5.5 gets more expensive. Low effort is what keeps the thinking tokens small. This is separate from the X bill.
 
 ## X API cost
 
@@ -63,8 +65,9 @@ Nothing in the repo is a credential. Actions secrets:
 | `X_API_SECRET` | Same | Consumer secret |
 | `X_ACCESS_TOKEN` | Same | User token for @TwainMkII. The follow list requires this, not an app-only bearer. |
 | `X_ACCESS_TOKEN_SECRET` | Same | User token secret |
+| `ANTHROPIC_API_KEY` | No, but it is the matcher when set. Already added to this repo. | Claude. Default model `claude-haiku-5-5`. |
 | `SOCIAL_COMMENT_ENABLED` | To leave dry-run. The value must be `true`. | Enable flag. Weekly issues are opened either way. X writes wait for this. |
-| `DEEPSEEK_API_KEY` | No | Optional model override |
+| `DEEPSEEK_API_KEY` | No | Optional. Used only when Anthropic is unset, or when `LLM_PROVIDER=deepseek`. |
 | `LLM_API_KEY` | No | Optional OpenAI-compatible key. With `LLM_BASE_URL`, that host is used. |
 | `LLM_BASE_URL` | No | Optional base URL |
 | `LLM_MODEL` | No | Optional model name for the compatible host |
@@ -99,7 +102,7 @@ The state file lives on `social-comment-state`, not on `main`. Both jobs have to
 
 1. At console.x.com, under @TwainMkII, create a pay-per-use app with user auth set to read and write. Generate the access token after write is on. Buy a few dollars of credits. There is nothing to "turn the free tier on."
 2. Follow the accounts the weekly job should watch. If you follow nobody, the seed list is used.
-3. Add the four X secrets. Leave `SOCIAL_COMMENT_ENABLED` unset. Leave the model keys unset unless you want a paid model instead of the local matcher.
+3. Add the four X secrets. `ANTHROPIC_API_KEY` is already on the repo, so the matcher uses Claude. Leave `SOCIAL_COMMENT_ENABLED` unset.
 4. Merge so both workflow files are on the default branch.
 5. Run **Twain social comment** by hand. It dry-runs a post from RSS and does not call X. Read the log.
 6. Run **Twain weekly replies** by hand once you are willing to spend about $0.29. It opens issues. It does not write to X while dry-run is on.
@@ -109,7 +112,7 @@ Delete `agent-state.json` on `social-comment-state` only before the first real p
 
 ## Judgment calls
 
-- **GitHub Models cannot be the default.** It was retired on 30 July 2026. The local theme matcher is the default. A key is an override, not a requirement.
+- **Claude is the matcher when `ANTHROPIC_API_KEY` is set.** Otherwise the local theme matcher runs. GitHub Models was retired on 30 July 2026 and is not called.
 - **Posts and replies do not share a cap.** Two posts per Stockholm window. Up to three hand-reply issues a week, and at most one summoned API reply.
 - **RSS stays for posts.** The follow list is only for the weekly read.
 - **A hand reply does not @mention anyone in the text we supply.** The intent link's `in_reply_to` is the mechanic. The text is the verbatim quote.

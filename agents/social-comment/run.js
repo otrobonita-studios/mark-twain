@@ -7,7 +7,7 @@ const { loadCorpus, loadBlocklist } = require("./lib/corpus");
 const { loadConfig, liveEnabled } = require("./lib/config");
 const { loadState, saveState } = require("./lib/state");
 const { fetchItems } = require("./lib/sources");
-const { completeText } = require("./lib/llm");
+const { completeText, selectLlm } = require("./lib/llm");
 const { postTweet } = require("./lib/x-post");
 const { readXCredentials } = require("./lib/oauth");
 const { openReviewIssue } = require("./lib/issues");
@@ -19,11 +19,7 @@ const { matchLocally } = require("./lib/local-matcher");
 const ROOT = __dirname;
 
 function usesRemoteLlm(env) {
-  const provider = String(env.LLM_PROVIDER || "").trim().toLowerCase();
-  if (provider === "lmstudio" || provider === "deepseek" || provider === "openai") return true;
-  if (String(env.DEEPSEEK_API_KEY || "").trim()) return true;
-  if (String(env.LLM_API_KEY || "").trim()) return true;
-  return false;
+  return selectLlm(env) !== "local";
 }
 
 function countResults(results) {
