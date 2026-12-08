@@ -56,6 +56,7 @@ async function run({
     config: { dailyPostCap: cap, maxPostLength: 280, maxFramingLength: 140 },
     live,
     now,
+    replyPolicy: { tier: "enterprise", mode: "reply", allowAny: true },
     complete: async () => {
       if (calls >= replies.length) throw new Error("matcher called more times than the test prepared");
       const reply = replies[calls];
@@ -148,6 +149,7 @@ test("the same quote and the same story are not posted twice", async () => {
     items: [story("other-story", "The capitol is loud")],
     replies: [block(congress.quote, "strong")],
     live: true,
+    cap: 2,
     state: first.state,
   });
   assert.equal(sameQuote.results[0].disposition, "deduped_quote");
