@@ -1,0 +1,71 @@
+name: Twain social comment
+
+on:
+  schedule:
+    # Once a day. The cap in config.json is what keeps the account rare.
+    - cron: "17 15 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run even if SOCIAL_COMMENT_ENABLED is true"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: social-comment
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Restore posted-log
+        run: sh agents/social-comment/scripts/restore-state.sh
+
+      - name: Run the agent
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          DEEPSEEK_MODEL: ${{ secrets.DEEPSEEK_MODEL }}
+          X_API_KEY: ${{ secrets.X_API_KEY }}
+          X_API_SECRET: ${{ secrets.X_API_SECRET }}
+          X_ACCESS_TOKEN: ${{ secrets.X_ACCESS_TOKEN }}
+          X_ACCESS_TOKEN_SECRET: ${{ secrets.X_ACCESS_TOKEN_SECRET }}
+          NEWS_API_KEY: ${{ secrets.NEWS_API_KEY }}
+          SOCIAL_COMMENT_ENABLED: ${{ secrets.SOCIAL_COMMENT_ENABLED }}
+          SOCIAL_COMMENT_DAILY_CAP: ${{ vars.SOCIAL_COMMENT_DAILY_CAP }}
+          SOCIAL_COMMENT_OPEN_ISSUES: "true"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            node agents/social-comment/run.js --dry-run
+          else
+            node agents/social-comment/run.js
+          fi
+
+      - name: Upload posted-log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: social-comment-state
+          path: agents/social-comment/state
+          if-no-files-found: ignore
+
+      - name: Publish posted-log branch
+        if: always()
+        env:
+          SOCIAL_COMMENT_PERSIST_STATE: "true"
+        run: sh agents/social-comment/scripts/persist-state.sh

@@ -20,6 +20,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     "scratch/**",
     "rag/**",
+    // Node CLI, not the Next app. Same reason rag/ is ignored.
+    "agents/**",
   ]),
 ]);
 
