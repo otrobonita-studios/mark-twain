@@ -81,6 +81,8 @@ test("a self-serve plan does not reply unless the author summoned us", async () 
   assert.match(held.results[0].reason, /self-serve/);
   assert.equal(held.posted.length, 0);
   assert.equal(held.state.reviews[0].url, "https://x.com/someone/status/100");
+  assert.match(held.state.reviews[0].intentUrl, /^https:\/\/x\.com\/intent\/tweet\?in_reply_to=100&text=/);
+  assert.match(decodeURIComponent(held.state.reviews[0].intentUrl), new RegExp(death.quote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.equal(held.state.posts[0].held, true);
   assert.equal(held.state.posts[0].text.includes("@"), false);
 

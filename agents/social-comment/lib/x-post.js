@@ -5,13 +5,12 @@ const { signRequest, readXCredentials } = require("./oauth");
 
 const DEFAULT_URL = "https://api.x.com/2/tweets";
 
-async function postTweet(text, options = {}) {
-  const { env, fetchImpl, now, inReplyToTweetId, quoteTweetId } = options;
-  const credentials = readXCredentials(env);
-  const url = (env.X_API_URL || DEFAULT_URL).trim();
-  const timestamp = Math.floor((now || new Date()).getTime() / 1000);
+function authorizationHeader(options, url) {
+  if (options.accessToken) return `Bearer ${options.accessToken}`;
+  const credentials = readXCredentials(options.env || {});
+  const timestamp = Math.floor((options.now || new Date()).getTime() / 1000);
   const nonce = crypto.randomBytes(16).toString("hex");
-  const { authorization } = signRequest({
+  return signRequest({
     method: "POST",
     url,
     consumerKey: credentials.consumerKey,
@@ -20,7 +19,13 @@ async function postTweet(text, options = {}) {
     tokenSecret: credentials.tokenSecret,
     nonce,
     timestamp,
-  });
+  }).authorization;
+}
+
+async function postTweet(text, options = {}) {
+  const { fetchImpl, inReplyToTweetId, quoteTweetId } = options;
+  const url = ((options.env && options.env.X_API_URL) || DEFAULT_URL).trim();
+  const authorization = authorizationHeader(options, url);
   const body = { text };
   if (quoteTweetId) body.quote_tweet_id = String(quoteTweetId);
   if (inReplyToTweetId) {

@@ -7,15 +7,21 @@ const { loadCorpus, loadBlocklist } = require("./lib/corpus");
 const { loadConfig, liveEnabled } = require("./lib/config");
 const { loadState, saveState } = require("./lib/state");
 const { fetchItems } = require("./lib/sources");
-const { completeText } = require("./lib/llm");
+const { completeText, selectLlm } = require("./lib/llm");
 const { postTweet } = require("./lib/x-post");
-const { readXCredentials } = require("./lib/oauth");
+const { acquireXUser } = require("./lib/x-oauth2");
+const { publishStateFile } = require("./lib/publish-state");
 const { openReviewIssue } = require("./lib/issues");
 const { runPipeline } = require("./lib/pipeline");
-const { replyPolicyFromEnv } = require("./lib/reply-policy");
-const { prepareScheduledRun, postsInSlot, slotForInstant } = require("./lib/schedule");
+const { accountHandle, replyPolicyFromEnv } = require("./lib/reply-policy");
+const { prepareScheduledRun, postsInSlot, slotForInstant, utcWeekId } = require("./lib/schedule");
+const { matchLocally } = require("./lib/local-matcher");
 
 const ROOT = __dirname;
+
+function usesRemoteLlm(env) {
+  return selectLlm(env) !== "local";
+}
 
 function countResults(results) {
   const counts = {};
@@ -27,13 +33,14 @@ function countResults(results) {
 
 async function main(argv = process.argv.slice(2), env = process.env) {
   if (argv.includes("--help") || argv.includes("-h")) {
-    console.log(`Usage: node agents/social-comment/run.js [--dry-run | --live] [--scheduled]
+    console.log(`Usage: node agents/social-comment/run.js [--dry-run | --live] [--scheduled | --replies]
 
-Dry-run is the default. Nothing is posted unless you pass --live or set
+Dry-run is the default. Nothing is written to X unless you pass --live or set
 SOCIAL_COMMENT_ENABLED=true. --dry-run wins over both.
 
---scheduled is what the hourly job passes. It waits for the minute chosen
-for this Stockholm window and does not read X or call the model before then.
+--scheduled is the hourly post job. It waits for one of the two chosen
+minutes and reads RSS only.
+--replies is the weekly job. It reads the X watch list and opens review issues.
 `);
     return 0;
   }
@@ -47,9 +54,32 @@ for this Stockholm window and does not read X or call the model before then.
   const state = loadState(statePath);
   const live = liveEnabled(env, argv);
   const now = new Date();
-  const replyPolicy = replyPolicyFromEnv(env);
+  const replies = argv.includes("--replies");
+  const scheduled = argv.includes("--scheduled");
+  if (replies && scheduled) {
+    throw new Error("Pass either --scheduled or --replies, not both.");
+  }
+  if (replies) {
+    config.source = "x";
+    config.maxAccounts = config.replyMaxAccounts || 8;
+    config.maxPostsPerAccount = config.replyMaxPostsPerAccount || 5;
+    config.maxItems = config.replyMaxItems || 8;
+    config.dailyPostCap = config.weeklyAutoReplyCap || 1;
+    config.maxPostsThisRun = 1;
+    config.maxNewReviews = config.weeklyReviewCap || 3;
+  } else if (scheduled) {
+    config.source = "rss";
+    config.maxPostsThisRun = 1;
+  }
 
-  if (argv.includes("--scheduled")) {
+  const replyPolicy = {
+    ...replyPolicyFromEnv(env),
+    standalone: !replies,
+    weekly: replies,
+    capKey: replies ? utcWeekId(now) : undefined,
+  };
+
+  if (scheduled) {
     const slot = slotForInstant(now);
     const gate = prepareScheduledRun({
       state,
@@ -63,13 +93,32 @@ for this Stockholm window and does not read X or call the model before then.
     if (!gate.proceed) return 0;
   }
 
-  if (String(env.LLM_PROVIDER || "").trim().toLowerCase() !== "lmstudio") {
-    const key = String(env.DEEPSEEK_API_KEY || env.LLM_API_KEY || "").trim();
-    if (!key) {
-      throw new Error("DEEPSEEK_API_KEY is not set. Refusing to read sources or invent a match.");
+  if (replies) {
+    const week = utcWeekId(now);
+    if (state.weekly?.id === week && state.weekly.done && !argv.includes("--force-replies")) {
+      console.log(JSON.stringify({ event: "weekly", proceed: false, week, reason: "this week's read already finished" }));
+      return 0;
     }
   }
-  if (config.source === "x") readXCredentials(env);
+
+  const remoteLlm = usesRemoteLlm(env);
+  let xSession = null;
+  async function ensureX() {
+    if (xSession) return xSession;
+    xSession = await acquireXUser({
+      env,
+      state,
+      fetchImpl: globalThis.fetch,
+      expectedHandle: accountHandle(config),
+      persist: async () => {
+        saveState(statePath, state);
+        publishStateFile(ROOT);
+      },
+    });
+    return xSession;
+  }
+  const oauth2 = String(env.X_CLIENT_ID || "").trim();
+  if (config.source === "x" && oauth2) await ensureX();
 
   console.log(JSON.stringify({
     event: "start",
@@ -79,10 +128,19 @@ for this Stockholm window and does not read X or call the model before then.
     maxItems: config.maxItems,
     corpus: corpus.length,
     blocklist: blocklist.length,
+    matcher: remoteLlm ? "remote" : "local",
+    replies,
   }));
 
-  const items = await fetchItems(config, { env, fetchImpl: globalThis.fetch, state, now });
+  const items = await fetchItems(config, {
+    env,
+    fetchImpl: globalThis.fetch,
+    state,
+    now,
+    accessToken: xSession ? xSession.accessToken : undefined,
+  });
   let results = [];
+  let finished = false;
   try {
     results = await runPipeline({
       items,
@@ -94,13 +152,29 @@ for this Stockholm window and does not read X or call the model before then.
       live,
       now,
       replyPolicy,
-      complete: (prompt) => completeText({ ...prompt, env, fetchImpl: globalThis.fetch }),
-      postTweet: (text, meta = {}) => postTweet(text, { ...meta, env, fetchImpl: globalThis.fetch }),
+      complete: (prompt) => (
+        remoteLlm
+          ? completeText({ ...prompt, env, fetchImpl: globalThis.fetch })
+          : matchLocally({ corpus, item: prompt.item })
+      ),
+      postTweet: async (text, meta = {}) => {
+        const session = oauth2 ? await ensureX() : null;
+        return postTweet(text, {
+          ...meta,
+          env,
+          fetchImpl: globalThis.fetch,
+          accessToken: session ? session.accessToken : undefined,
+        });
+      },
       openIssue: (review) => openReviewIssue({ env, review, fetchImpl: globalThis.fetch }),
       save: () => saveState(statePath, state),
       log: (event) => console.log(JSON.stringify({ event: "decision", ...event })),
     });
+    finished = true;
   } finally {
+    if (replies && finished) {
+      state.weekly = { id: utcWeekId(now), done: true, at: now.toISOString() };
+    }
     saveState(statePath, state);
   }
 

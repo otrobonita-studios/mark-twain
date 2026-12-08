@@ -11,11 +11,12 @@ function apiBase(env) {
   return String(env.X_API_BASE || API).replace(/\/$/, "");
 }
 
-async function xGet(url, { env, fetchImpl, now }) {
-  const credentials = readXCredentials(env);
-  const timestamp = Math.floor((now || new Date()).getTime() / 1000);
+function readAuthorization(url, deps) {
+  if (deps.accessToken) return `Bearer ${deps.accessToken}`;
+  const credentials = readXCredentials(deps.env || {});
+  const timestamp = Math.floor((deps.now || new Date()).getTime() / 1000);
   const nonce = crypto.randomBytes(16).toString("hex");
-  const { authorization } = signRequest({
+  return signRequest({
     method: "GET",
     url,
     consumerKey: credentials.consumerKey,
@@ -24,7 +25,12 @@ async function xGet(url, { env, fetchImpl, now }) {
     tokenSecret: credentials.tokenSecret,
     nonce,
     timestamp,
-  });
+  }).authorization;
+}
+
+async function xGet(url, deps) {
+  const { fetchImpl } = deps;
+  const authorization = readAuthorization(url, deps);
   const fetchFn = fetchImpl || globalThis.fetch;
   const res = await fetchFn(url, {
     method: "GET",
