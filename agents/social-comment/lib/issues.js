@@ -31,6 +31,7 @@ async function openReviewIssue({ env, review, fetchImpl }) {
     "Nothing has been posted. If you reply yourself, reply with a verbatim corpus line, and do not name a living person. The reply link is enough; do not add an @mention.",
     "",
     review.url ? `**Target post:** ${review.url}` : "**Target post:** missing",
+    review.intentUrl ? `**Reply in one click:** ${review.intentUrl}` : "",
     review.authorUsername ? `**Account:** @${review.authorUsername}` : "",
     `**Story:** ${review.title}`,
     `**Reason held:** ${review.reason}`,

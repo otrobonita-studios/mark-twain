@@ -6,9 +6,8 @@ const { emptyState } = require("../lib/state");
 const {
   stockholmParts,
   slotForInstant,
-  pickTarget,
   prepareScheduledRun,
-  WINDOW_MINUTE_COUNT,
+  MIN_GAP_MINUTES,
 } = require("../lib/schedule");
 
 function wall(iso) {
@@ -42,47 +41,45 @@ test("a window that crosses midnight is one slot, including across UTC midnight"
   assert.equal(nextWindow.id, "2026-01-16");
 });
 
-test("the chosen minute stays inside the window and is not re-rolled", () => {
+test("two chosen minutes sit inside the window and at least four hours apart", () => {
   const slot = slotForInstant(new Date("2026-01-15T12:00:00.000Z"));
-  assert.equal(slot.end.getTime() - slot.start.getTime(), (WINDOW_MINUTE_COUNT - 1) * 60 * 1000);
-
-  const earliest = pickTarget(slot, () => 0);
-  const latest = pickTarget(slot, () => 0.999999);
-  assert.equal(earliest.toISOString(), slot.start.toISOString());
-  assert.equal(latest.toISOString(), slot.end.toISOString());
-
   const state = emptyState();
-  let rolls = 0;
-  const random = () => {
-    rolls += 1;
-    return 0.5;
-  };
-  const first = prepareScheduledRun({
-    state, now: slot.start, random, postsAlready: 0, cap: 1,
+  prepareScheduledRun({
+    state,
+    now: new Date("2026-01-15T05:00:00.000Z"),
+    random: () => 0,
+    postsAlready: 0,
+    cap: 2,
   });
-  const second = prepareScheduledRun({
-    state, now: slot.end, random, postsAlready: 0, cap: 1,
-  });
-  assert.equal(rolls, 1);
-  assert.equal(first.target, second.target);
-  assert.equal(first.proceed, false);
-  assert.match(first.reason, /waiting/);
-  assert.equal(second.proceed, true);
+  const times = state.schedule.targets.map((entry) => new Date(entry.at).getTime());
+  assert.equal(times.length, 2);
+  assert.ok(times[1] - times[0] >= MIN_GAP_MINUTES * 60 * 1000);
+  assert.ok(times[0] >= slot.start.getTime());
+  assert.ok(times[1] <= slot.end.getTime());
 });
 
-test("a repeated run after the cap is spent does not proceed", () => {
-  const now = new Date("2026-01-15T18:00:00.000Z");
+test("each due minute fires once, and the cap still stops a third send", () => {
   const state = emptyState();
-  const open = prepareScheduledRun({
-    state, now, random: () => 0, postsAlready: 0, cap: 1,
+  const early = new Date("2026-01-15T05:00:00.000Z");
+  prepareScheduledRun({
+    state, now: early, random: () => 0, postsAlready: 0, cap: 2,
   });
-  assert.equal(open.proceed, true);
-  const closed = prepareScheduledRun({
-    state, now: new Date(now.getTime() + 60 * 60 * 1000), random: () => 0.9, postsAlready: 1, cap: 1,
+  const [first, second] = state.schedule.targets.map((entry) => new Date(entry.at));
+  const opened = prepareScheduledRun({
+    state, now: first, random: () => 0.9, postsAlready: 0, cap: 2,
   });
-  assert.equal(closed.proceed, false);
-  assert.match(closed.reason, /cap/);
-  assert.equal(closed.slotId, open.slotId);
+  assert.equal(opened.proceed, true);
+  assert.equal(state.schedule.targets[0].fired, true);
+  assert.equal(state.schedule.targets[1].fired, false);
+  const later = prepareScheduledRun({
+    state, now: second, random: () => 0.2, postsAlready: 1, cap: 2,
+  });
+  assert.equal(later.proceed, true);
+  const stopped = prepareScheduledRun({
+    state, now: second, random: () => 0.2, postsAlready: 2, cap: 2,
+  });
+  assert.equal(stopped.proceed, false);
+  assert.match(stopped.reason, /cap/);
 });
 
 test("the gap before 07:12 stores the upcoming window and does not proceed", () => {
@@ -92,10 +89,10 @@ test("the gap before 07:12 stores the upcoming window and does not proceed", () 
     now: new Date("2026-01-15T05:00:00.000Z"),
     random: () => 0.25,
     postsAlready: 0,
-    cap: 1,
+    cap: 2,
   });
   assert.equal(gate.proceed, false);
   assert.equal(gate.active, false);
   assert.equal(gate.slotId, "2026-01-15");
-  assert.ok(state.schedule.target);
+  assert.equal(state.schedule.targets.length, 2);
 });

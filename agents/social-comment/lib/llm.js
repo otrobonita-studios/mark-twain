@@ -57,8 +57,9 @@ async function chat({ url, apiKey, model, system, user, fetchImpl }) {
 }
 
 /**
- * DeepSeek is the project generator. LM Studio is the local fallback the
- * rest of the repo already uses. There is no silent canned reply.
+ * Optional paid override. The runner does not call this unless a key or
+ * provider is set. GitHub Models was retired on 30 July 2026, so it is not
+ * a provider here.
  */
 async function completeText({ system, user, env, fetchImpl }) {
   const fetchFn = fetchImpl || globalThis.fetch;
@@ -77,7 +78,25 @@ async function completeText({ system, user, env, fetchImpl }) {
     });
   }
 
-  const apiKey = (env.DEEPSEEK_API_KEY || env.LLM_API_KEY || "").trim();
+  const genericKey = (env.LLM_API_KEY || "").trim();
+  const genericBase = (env.LLM_BASE_URL || "").trim();
+  if (provider === "openai" || (genericBase && genericKey)) {
+    if (!genericKey) {
+      throw new Error("LLM_API_KEY is not set. Refusing to invent a match.");
+    }
+    const base = (genericBase || "https://api.openai.com/v1").replace(/\/$/, "");
+    const model = (env.LLM_MODEL || "gpt-4o-mini").trim();
+    return chat({
+      url: `${base}/chat/completions`,
+      apiKey: genericKey,
+      model,
+      system,
+      user,
+      fetchImpl: fetchFn,
+    });
+  }
+
+  const apiKey = (env.DEEPSEEK_API_KEY || genericKey).trim();
   if (!apiKey) {
     throw new Error("DEEPSEEK_API_KEY is not set. Refusing to invent a match.");
   }

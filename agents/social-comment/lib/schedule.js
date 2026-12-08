@@ -12,6 +12,8 @@ const TIME_ZONE = "Europe/Stockholm";
 const START_MINUTES = 7 * 60 + 12;
 const END_MINUTES = 1 * 60 + 13;
 const WINDOW_MINUTE_COUNT = (24 * 60 - START_MINUTES) + END_MINUTES + 1;
+const MIN_GAP_MINUTES = 4 * 60;
+const LAST_OFFSET = WINDOW_MINUTE_COUNT - 1;
 
 const formatter = new Intl.DateTimeFormat("en-GB", {
   timeZone: TIME_ZONE,
@@ -108,17 +110,39 @@ function slotForInstant(date) {
   };
 }
 
-function pickTarget(slot, random) {
-  const roll = random();
-  const offset = Math.min(WINDOW_MINUTE_COUNT - 1, Math.floor(roll * WINDOW_MINUTE_COUNT));
+function offsetToDate(slot, offset) {
   return new Date(slot.start.getTime() + offset * 60 * 1000);
+}
+
+/**
+ * Two minutes inside the window, at least four hours apart.
+ * The earlier minute is uniform over the times that still leave a legal later one.
+ */
+function pickPair(slot, random) {
+  const firstMax = LAST_OFFSET - MIN_GAP_MINUTES;
+  const first = Math.floor(random() * (firstMax + 1));
+  const secondMin = first + MIN_GAP_MINUTES;
+  const second = secondMin + Math.floor(random() * (LAST_OFFSET - secondMin + 1));
+  return [offsetToDate(slot, first), offsetToDate(slot, second)];
 }
 
 function ensureSchedule(state, now, random) {
   const slot = slotForInstant(now);
-  if (!state.schedule || state.schedule.slotId !== slot.id || !state.schedule.target) {
-    const target = pickTarget(slot, random);
-    state.schedule = { slotId: slot.id, target: target.toISOString() };
+  const targets = state.schedule?.targets;
+  const valid = state.schedule
+    && state.schedule.slotId === slot.id
+    && Array.isArray(targets)
+    && targets.length === 2
+    && targets.every((entry) => entry && entry.at);
+  if (!valid) {
+    const [first, second] = pickPair(slot, random);
+    state.schedule = {
+      slotId: slot.id,
+      targets: [
+        { at: first.toISOString(), fired: false },
+        { at: second.toISOString(), fired: false },
+      ],
+    };
   }
   return slot;
 }
@@ -132,29 +156,47 @@ function slotKeyForPost(post) {
 
 function postsInSlot(state, slotId, live) {
   return (state.posts || []).filter((post) => {
+    if (post.held) return false;
     return post.dryRun === !live && slotKeyForPost(post) === slotId;
   }).length;
 }
 
+function utcWeekId(date) {
+  const utc = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - day);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const week = Math.ceil((((utc - yearStart) / 86400000) + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+}
+
 /**
  * Hourly cron calls this. It does not fetch or call the model.
- * A target is chosen once per window and reused. The cap is the window, so a
- * run after midnight cannot spend the cap a second time.
+ * Two minutes are chosen once per window. Each pass fires one of them.
+ * The cap is the window, so a run after midnight cannot spend it again.
  */
 function prepareScheduledRun({ state, now, random, postsAlready, cap }) {
   const slot = ensureSchedule(state, now, random);
-  const target = state.schedule.target;
-  const base = { slotId: slot.id, target, active: slot.active };
+  const targets = state.schedule.targets;
+  const base = {
+    slotId: slot.id,
+    targets: targets.map((entry) => entry.at),
+    active: slot.active,
+  };
   if (!slot.active) {
     return { ...base, proceed: false, reason: "outside the Stockholm window" };
-  }
-  if (now.getTime() < new Date(target).getTime()) {
-    return { ...base, proceed: false, reason: "waiting for the chosen minute" };
   }
   if (postsAlready >= cap) {
     return { ...base, proceed: false, reason: "daily cap already spent for this window" };
   }
-  return { ...base, proceed: true, reason: "the chosen minute has passed" };
+  const due = targets
+    .filter((entry) => !entry.fired && now.getTime() >= new Date(entry.at).getTime())
+    .sort((a, b) => new Date(a.at) - new Date(b.at));
+  if (!due.length) {
+    return { ...base, proceed: false, reason: "waiting for the next chosen minute" };
+  }
+  due[0].fired = true;
+  return { ...base, proceed: true, reason: "a chosen minute has passed", firedAt: due[0].at };
 }
 
 module.exports = {
@@ -164,9 +206,11 @@ module.exports = {
   WINDOW_MINUTE_COUNT,
   stockholmParts,
   zonedTimeToUtc,
+  MIN_GAP_MINUTES,
   slotForInstant,
-  pickTarget,
+  pickPair,
   ensureSchedule,
   postsInSlot,
   prepareScheduledRun,
+  utcWeekId,
 };

@@ -18,17 +18,24 @@ function replyPolicyFromEnv(env) {
   const mode = String(env.X_REPLY_MODE || "reply").trim().toLowerCase() === "quote"
     ? "quote"
     : "reply";
-  return { tier, mode, allowAny: false };
+  const autoReply = String(env.SOCIAL_COMMENT_AUTO_REPLY || "").trim().toLowerCase() !== "false";
+  return { tier, mode, allowAny: false, autoReply };
 }
 
 function replyAllowed(item, policy = {}) {
+  if (policy.standalone) return true;
   if (item?.protected || item?.replyLimited) return false;
   const enterprise = policy.tier === "enterprise";
   if (policy.mode === "quote" && !enterprise) return false;
   if (policy.allowAny && enterprise) return true;
   if (item?.source !== "x") return false;
+  if (policy.autoReply === false) return false;
   if (enterprise) return true;
   return Boolean(item?.summoned);
+}
+
+function intentReplyUrl(tweetId, text) {
+  return `https://x.com/intent/tweet?in_reply_to=${encodeURIComponent(String(tweetId))}&text=${encodeURIComponent(text)}`;
 }
 
 function holdReason(item, policy = {}) {
@@ -42,6 +49,7 @@ function holdReason(item, policy = {}) {
 }
 
 function replyMeta(item, policy = {}) {
+  if (policy.standalone) return {};
   if (policy.mode === "quote" && policy.tier === "enterprise") {
     return { quoteTweetId: item.id };
   }
@@ -62,5 +70,6 @@ module.exports = {
   replyAllowed,
   holdReason,
   replyMeta,
+  intentReplyUrl,
   conversationUsed,
 };
