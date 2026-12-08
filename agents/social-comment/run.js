@@ -59,12 +59,14 @@ minutes and reads RSS only.
   if (replies && scheduled) {
     throw new Error("Pass either --scheduled or --replies, not both.");
   }
+  const postCap = config.dailyPostCap;
   if (replies) {
     config.source = "x";
     config.maxAccounts = config.replyMaxAccounts || 8;
     config.maxPostsPerAccount = config.replyMaxPostsPerAccount || 5;
     config.maxItems = config.replyMaxItems || 8;
-    config.dailyPostCap = config.weeklyAutoReplyCap || 1;
+    config.autoReplyCap = config.weeklyAutoReplyCap || 1;
+    config.dailyPostCap = config.autoReplyCap;
     config.maxPostsThisRun = 1;
     config.maxNewReviews = config.weeklyReviewCap || 3;
   } else if (scheduled) {
@@ -124,7 +126,8 @@ minutes and reads RSS only.
     event: "start",
     live,
     source: config.source,
-    dailyPostCap: config.dailyPostCap,
+    dailyPostCap: postCap,
+    autoReplyCap: replies ? config.autoReplyCap : undefined,
     maxItems: config.maxItems,
     corpus: corpus.length,
     blocklist: blocklist.length,

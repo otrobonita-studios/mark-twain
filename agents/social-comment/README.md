@@ -115,7 +115,7 @@ The app "Mark the Poster" cannot mint OAuth 1.0a user tokens. Use OAuth 2.0. The
    ```
 
    Open the printed URL in that same browser. Approve. Copy the full redirect URL from the address bar, even if the page itself is blank, and paste it into the prompt. The script prints `@TwainMkII` and one refresh token. If it prints any other handle, do not save the token.
-3. In the repo's Actions secrets, set `X_CLIENT_ID`, `X_CLIENT_SECRET`, `X_REFRESH_TOKEN` (the line the script printed), and `X_TOKEN_KEY` (`openssl rand -base64 32`). `ANTHROPIC_API_KEY` is already set. Leave `SOCIAL_COMMENT_ENABLED` unset. The old `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, and `X_ACCESS_TOKEN_SECRET` are not used by this app. They remain only as a legacy path for an app old enough to have OAuth 1.0a.
+3. In the repo's Actions secrets, set `X_CLIENT_ID`, `X_CLIENT_SECRET`, `X_REFRESH_TOKEN` (the line the script printed), and `X_TOKEN_KEY` (`openssl rand -base64 32`). `ANTHROPIC_API_KEY` is already set. Leave `SOCIAL_COMMENT_ENABLED` unset. The workflows no longer read `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, or `X_ACCESS_TOKEN_SECRET`. A partial set of those old secrets cannot steer this app back to OAuth 1.0a.
 4. Follow the accounts the weekly job should watch, from @TwainMkII.
 5. Merge so both workflow files are on the default branch.
 6. Run **Twain social comment** by hand. It dry-runs a post from RSS and does not call X.

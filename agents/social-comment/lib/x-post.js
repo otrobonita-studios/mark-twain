@@ -2,11 +2,15 @@
 
 const crypto = require("crypto");
 const { signRequest, readXCredentials } = require("./oauth");
+const { oauth2Ready } = require("./x-oauth2");
 
 const DEFAULT_URL = "https://api.x.com/2/tweets";
 
 function authorizationHeader(options, url) {
   if (options.accessToken) return `Bearer ${options.accessToken}`;
+  if (oauth2Ready(options.env, options.state)) {
+    throw new Error("OAuth 2.0 is configured, but this post had no user access token. Refusing to use OAuth 1.0a.");
+  }
   const credentials = readXCredentials(options.env || {});
   const timestamp = Math.floor((options.now || new Date()).getTime() / 1000);
   const nonce = crypto.randomBytes(16).toString("hex");

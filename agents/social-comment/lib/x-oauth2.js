@@ -155,6 +155,13 @@ async function fetchAuthenticatedUser(accessToken, fetchImpl) {
   return { id: data.data.id, username };
 }
 
+function oauth2Ready(env, state) {
+  const client = String(env?.X_CLIENT_ID || "").trim();
+  const refresh = String(env?.X_REFRESH_TOKEN || "").trim();
+  const stored = Boolean(state?.xAuth?.ct);
+  return Boolean(client && (refresh || stored));
+}
+
 function storedRefreshToken(state, env) {
   if (state?.xAuth) return decryptSecret(state.xAuth, env);
   const bootstrap = String(env.X_REFRESH_TOKEN || "").trim();
@@ -194,6 +201,7 @@ async function acquireXUser({ env, state, fetchImpl, expectedHandle, persist }) 
 module.exports = {
   SCOPES,
   DEFAULT_REDIRECT,
+  oauth2Ready,
   createPkce,
   authorizeUrl,
   codeFromRedirect,
