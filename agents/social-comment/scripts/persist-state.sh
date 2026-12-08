@@ -18,6 +18,10 @@ fi
 tmp="$(mktemp -d)"
 cp -a "$STATE_DIR"/. "$tmp/"
 rm -rf "$STATE_DIR"
+marker="$(mktemp)"
+if [ -f agents/social-comment/state-branch-vercel.json ]; then
+  cp agents/social-comment/state-branch-vercel.json "$marker"
+fi
 
 git config user.email "social-comment@otrobonita.com"
 git config user.name "Twain social comment"
@@ -33,6 +37,10 @@ fi
 mkdir -p "$STATE_DIR"
 cp -a "$tmp"/. "$STATE_DIR/"
 git add -f "$STATE_DIR"
+if [ -s "$marker" ]; then
+  cp "$marker" vercel.json
+  git add vercel.json
+fi
 
 if git diff --cached --quiet; then
   echo "social-comment: state unchanged."

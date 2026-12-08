@@ -83,7 +83,7 @@ Nothing in the repo is a credential. Actions secrets:
 
 X access tokens last about two hours, and each refresh invalidates the previous refresh token. The new one is encrypted with `X_TOKEN_KEY` and written to `social-comment-state` before any post. `X_REFRESH_TOKEN` is only the first copy. After a successful run it is stale. Do not run a second copy of the agent with that same secret.
 
-The state file lives on `social-comment-state`, not on `main`. Both jobs have to be on the default branch before GitHub will cron them.
+The state file lives on `social-comment-state`, not on `main`. That branch also carries a `vercel.json` whose only key turns Vercel deployments off for `social-comment-state`. The app build command is not part of it. Both jobs have to be on the default branch before GitHub will cron them.
 
 ## What the log means
 
