@@ -173,3 +173,39 @@ test("timeline reads skip our own posts and keep the post text as the candidate"
   assert.equal(items[0].title, "A public post");
   assert.equal(items[0].source, "x");
 });
+
+test("an OAuth 2.0 bearer is sent on the read, with no OAuth 1.0a secrets", async () => {
+  const now = new Date("2026-01-15T12:30:00.000Z");
+  const state = emptyState();
+  state.following = {
+    fetchedAt: now.toISOString(),
+    userId: "me",
+    username: "TwainMkII",
+    accounts: [{ id: "1", username: "sama", protected: false }],
+  };
+  let authorization = "";
+  const fetchImpl = async (url, opts) => {
+    authorization = opts.headers.Authorization;
+    if (String(url).includes("/tweets")) {
+      return json({
+        data: [{
+          id: "70",
+          text: "A public claim.",
+          author_id: "1",
+          conversation_id: "70",
+          created_at: "2026-01-15T12:00:00.000Z",
+          reply_settings: "everyone",
+        }],
+        includes: { users: [{ id: "1", username: "sama", protected: false }] },
+      });
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+  const items = await fetchXItems(
+    { ...config, maxItems: 5, maxPostsPerAccount: 5, account: "@TwainMkII" },
+    { env: {}, fetchImpl, state, now, accessToken: "user-access-token" },
+  );
+  assert.equal(authorization, "Bearer user-access-token");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, "70");
+});

@@ -106,14 +106,14 @@ async function resolveSeed(env, handles, deps) {
  * The accounts @TwainMkII follows, cached for a day. An empty follow list
  * falls back to the seed handles in config.
  */
-async function watchAccounts(config, { env, fetchImpl, state, now }) {
+async function watchAccounts(config, { env, fetchImpl, state, now, accessToken }) {
   const clock = now || new Date();
   const maxAgeHours = Number(config.followingMaxAgeHours);
   const maxAgeMs = (Number.isFinite(maxAgeHours) && maxAgeHours > 0 ? maxAgeHours : 24) * 60 * 60 * 1000;
   const maxAccounts = Number.isInteger(config.maxAccounts) && config.maxAccounts > 0
     ? config.maxAccounts
     : 12;
-  const deps = { env, fetchImpl, now: clock, maxAccounts };
+  const deps = { env, fetchImpl, now: clock, maxAccounts, accessToken };
   const alreadyFresh = cacheFresh(state.following, clock, maxAgeMs);
   let error = null;
   if (!alreadyFresh) {
@@ -228,10 +228,10 @@ async function fetchSearch(query, config, deps) {
     .filter((item) => item && item.summary);
 }
 
-async function fetchXItems(config, { env, fetchImpl, state, now }) {
+async function fetchXItems(config, { env, fetchImpl, state, now, accessToken }) {
   const clock = now || new Date();
-  const { accounts } = await watchAccounts(config, { env, fetchImpl, state, now: clock });
-  const deps = { env, fetchImpl, now: clock };
+  const { accounts } = await watchAccounts(config, { env, fetchImpl, state, now: clock, accessToken });
+  const deps = { env, fetchImpl, now: clock, accessToken };
   const items = [];
   const errors = [];
   for (const account of accounts) {
