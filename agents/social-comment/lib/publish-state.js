@@ -36,7 +36,13 @@ function publishStateFile(repoRoot) {
     const dest = path.join(wt, rel);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.copyFileSync(path.join(repoRoot, rel), dest);
-    git(["add", "-f", rel], wt);
+    const marker = path.join(repoRoot, "agents/social-comment/state-branch-vercel.json");
+    const toAdd = [rel];
+    if (fs.existsSync(marker)) {
+      fs.copyFileSync(marker, path.join(wt, "vercel.json"));
+      toAdd.push("vercel.json");
+    }
+    git(["add", "-f", ...toAdd], wt);
     const staged = git(["diff", "--cached", "--name-only"], wt).trim();
     if (!staged) return { published: false, reason: "unchanged" };
     git(["config", "user.email", "social-comment@otrobonita.com"], wt);
