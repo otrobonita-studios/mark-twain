@@ -69,9 +69,8 @@ graph TD
   `https://api.deepseek.com/chat/completions`. The route returns an explicit 500 when the key
   is absent. `ANTHROPIC_API_KEY` also backs `completeVision` in the router, because
   DeepSeek V4 is text-only and Blueprint Validator sends drawings through `/api/proxy` — the one
-  sanctioned exception, under Rule 6.6. `GEMINI_API_KEY` is still set in Vercel but no longer
-  read by any code here: `api/agents/agent-twain` was moved onto the router on 26 Aug. The
-  variable should be removed.
+  sanctioned exception, under Rule 6.6. Morning Ritual (`api/agents/agent-twain`) also calls
+  `completeText` on the same router (DeepSeek / LM Studio). Do not set or keep `GEMINI_API_KEY`.
 
 ### D. Legacy Firestore paths (scheduled for removal)
 
