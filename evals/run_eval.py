@@ -46,6 +46,7 @@ def ask(base: str, case: dict, timeout: int = 120) -> dict:
         "style": p.get("style"),
         "tone": p.get("tone"),
         "simplify": p.get("simplify", False),
+        "excerpt": p.get("excerpt"),
         "historyAware": p.get("historyAware", False),
     }
     req = urllib.request.Request(
