@@ -83,10 +83,12 @@ export async function POST(request) {
 
     // 2. Query Qdrant for relevant passages
     let searchResults = [];
+    let retrievalOk = true;
     try {
       searchResults = await searchQdrant(queryVector);
     } catch (qdrantErr) {
       console.error("Qdrant query failed:", qdrantErr);
+      retrievalOk = false;
       // We continue with empty search results so the chat is still functional,
       // though fallback persona will be used.
     }
@@ -99,7 +101,11 @@ export async function POST(request) {
         text: result.payload?.text || "",
         filename: filename,
         score: result.score,
-        read_url: `/read/${slug}`
+        read_url: `/read/${slug}`,
+        source: result.payload?.source,
+        work: result.payload?.work,
+        type: result.payload?.type,
+        chunk_index: result.payload?.chunk_index
       };
     }).filter(src => src.text.length > 0);
 
@@ -256,7 +262,11 @@ Stay in character at all times.${styleInstruction}${toneInstruction}${simplifyIn
     return NextResponse.json({
       response: textResponse,
       sources: sources,
-      translation: translation
+      // `translation` is a second, separate generation (simplified English rewrite).
+      // Evaluators and judges must score `response`, never `translation`.
+      translation: translation,
+      retrieval: { ok: retrievalOk, count: sources.length },
+      model: deepseekModel
     }, { headers: corsHeaders });
 
   } catch (error) {
