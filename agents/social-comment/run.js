@@ -14,8 +14,9 @@ const { publishStateFile } = require("./lib/publish-state");
 const { openReviewIssue } = require("./lib/issues");
 const { runPipeline } = require("./lib/pipeline");
 const { accountHandle, replyPolicyFromEnv } = require("./lib/reply-policy");
-const { prepareScheduledRun, postsInSlot, slotForInstant, utcWeekId } = require("./lib/schedule");
+const { slotForInstant, utcWeekId } = require("./lib/schedule");
 const { matchLocally } = require("./lib/local-matcher");
+const { loadCollection, chooseObservation } = require("./lib/still-human");
 
 const ROOT = __dirname;
 
@@ -38,8 +39,8 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 Dry-run is the default. Nothing is written to X unless you pass --live or set
 SOCIAL_COMMENT_ENABLED=true. --dry-run wins over both.
 
---scheduled is the hourly post job. It waits for one of the two chosen
-minutes and reads RSS only.
+--scheduled is the hourly post job. Inside the Stockholm window it posts
+one Still Human observation for the date, then stops.
 --replies is the weekly job. It reads the X watch list and opens review issues.
 `);
     return 0;
@@ -85,18 +86,67 @@ minutes and reads RSS only.
     capKey: replies ? utcWeekId(now) : undefined,
   };
 
-  if (scheduled) {
-    const slot = slotForInstant(now);
-    const gate = prepareScheduledRun({
+  if (!replies) {
+    if (scheduled && !slotForInstant(now).active) {
+      console.log(JSON.stringify({ event: "observation", proceed: false, reason: "outside the Stockholm window" }));
+      return 0;
+    }
+    const collection = loadCollection(path.join(ROOT, "references", "still-human.json"));
+    const pick = chooseObservation(collection, state, now);
+    const words = pick.text ? pick.text.split(/\s+/).filter(Boolean).length : 0;
+    console.log(JSON.stringify({
+      event: "observation",
+      live,
+      date: pick.date,
+      id: pick.id,
+      title: pick.title,
+      occasion: pick.occasion,
+      also: pick.also,
+      special: pick.special,
+      repeat: pick.repeat,
+      words,
+    }));
+    if (pick.repeat) {
+      console.log(JSON.stringify({ event: "observation", proceed: false, reason: "already chosen for this Stockholm date" }));
+      return 0;
+    }
+    if (!live) {
+      console.log("Dry-run. Nothing was posted. Set SOCIAL_COMMENT_ENABLED=true, or pass --live, when the log looks right.");
+      return 0;
+    }
+    const oauth2 = String(env.X_CLIENT_ID || "").trim();
+    const session = oauth2 ? await acquireXUser({
+      env,
       state,
-      now,
-      random: Math.random,
-      postsAlready: postsInSlot(state, slot.id, live),
-      cap: config.dailyPostCap,
+      fetchImpl: globalThis.fetch,
+      expectedHandle: accountHandle(config),
+      persist: async () => {
+        saveState(statePath, state);
+        publishStateFile(ROOT);
+      },
+    }) : null;
+    const posted = await postTweet(pick.text, {
+      env,
+      fetchImpl: globalThis.fetch,
+      accessToken: session ? session.accessToken : undefined,
+    });
+    state.stillHuman = pick.next;
+    state.posts.push({
+      storyId: `still-human-${pick.date}`,
+      quoteId: String(pick.id),
+      quote: pick.text,
+      text: pick.text,
+      tweetId: posted.tweetId,
+      dryRun: false,
+      held: false,
+      slotId: pick.date,
+      conversationId: null,
+      targetUrl: "",
+      createdAt: now.toISOString(),
     });
     saveState(statePath, state);
-    console.log(JSON.stringify({ event: "schedule", live, ...gate }));
-    if (!gate.proceed) return 0;
+    console.log(JSON.stringify({ event: "posted", date: pick.date, id: pick.id, tweetId: posted.tweetId }));
+    return 0;
   }
 
   if (replies) {
