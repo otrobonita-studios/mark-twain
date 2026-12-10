@@ -2,7 +2,7 @@
 
 Two jobs, both on GitHub Actions, and neither one starts a conversation it cannot finish.
 
-The hourly job posts **twice** in a Stockholm day, from RSS, with a line taken from the corpus. It does not read X. The weekly job reads the accounts @TwainMkII follows and opens a few `twain-review` issues. The owner posts those replies by hand. A link in the issue opens the reply already filled in.
+The hourly job posts **twice** in a Stockholm day, from RSS. The public text is plain English in the voice of `references/approved-posts.json`. The corpus quote is the private reason for the post, and it is not what gets published. The job does not read X. The weekly job reads the accounts @TwainMkII follows and opens a few `twain-review` issues. The owner posts those replies by hand. A link in the issue opens the reply already filled in.
 
 Dry-run is the default. A strong match is the only thing that can be sent automatically, and only after the verbatim and blocklist checks.
 
@@ -22,17 +22,17 @@ The list is whoever @TwainMkII follows, cached so a retry the same day does not 
 
 A strong match becomes a GitHub issue labeled `twain-review`. The issue has the target post and a one-click reply:
 
-`https://x.com/intent/tweet?in_reply_to=<id>&text=<url-encoded verbatim quote>`
+`https://x.com/intent/tweet?in_reply_to=<id>&text=<url-encoded plain post>`
 
-The quote in that link is the corpus string, not a paraphrase. At most **3** such issues a week. Borderline matches stay in the state log and do not open an issue on this path.
+The text in that link is the suggested post, in the approved voice. The corpus line stays in the issue as provenance. At most **3** such issues a week. Borderline matches stay in the state log and do not open an issue on this path.
 
 If the post mentions @TwainMkII or quotes one of its posts, and the run is live, the job may send that one reply through the API. Self-serve allows a summoned reply, and the read was already paid for. The cap is one such reply a week, about $0.01. Set `SOCIAL_COMMENT_AUTO_REPLY=false` to keep the week to reads and issues only. Unsolicited API replies stay blocked. Quote-posts stay blocked on self-serve. Neither is attempted.
 
 ## The matcher
 
-When `ANTHROPIC_API_KEY` is set, the matcher is Claude Haiku 5.5 (`claude-haiku-5-5`), at low effort. That is the current cheap model on Anthropic's docs: $0.10 per million input tokens and $0.50 per million output tokens while the prompt stays under 100,000 tokens. Override the id with `ANTHROPIC_MODEL`. The guard is unchanged: a line that is not an exact corpus string, or that hits the blocklist, is dropped.
+When `ANTHROPIC_API_KEY` is set, the matcher is Claude Haiku 5.5 (`claude-haiku-5-5`), at low effort. That is the current cheap model on Anthropic's docs: $0.10 per million input tokens and $0.50 per million output tokens while the prompt stays under 100,000 tokens. Override the id with `ANTHROPIC_MODEL`. The guard is unchanged on authenticity: a Quote line that is not an exact corpus string, or that hits the blocklist, is dropped. The public text is a separate check. If it repeats a corpus line, or it reads like antique English, it is dropped too, and the old line is not posted in its place.
 
-With no key at all, matching stays local. It only returns a corpus quote or SKIP.
+With no key at all, the local matcher skips. It will not publish a corpus quote by itself.
 
 `LLM_PROVIDER=deepseek` or `openai`, or a `DEEPSEEK_API_KEY` / `LLM_API_KEY` without an Anthropic key, still selects those overrides. If both keys are present, Anthropic wins unless `LLM_PROVIDER` says otherwise.
 

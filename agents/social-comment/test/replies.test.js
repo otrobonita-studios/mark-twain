@@ -16,13 +16,15 @@ const skillText = fs.readFileSync(path.join(root, "SKILL.md"), "utf8");
 const death = corpus.find((entry) => entry.id === "death-report-exaggerated");
 const science = corpus.find((entry) => entry.id === "life-on-mississippi-science-conjecture");
 
+const PLAIN = "The hour changed and the habit did not. A reader can follow the point without a phrase book.";
+
 function block(quote) {
   return `MATCH
 Quote: "${quote}"
 Source: A book, 1897 — a note
 Why it fits: The irony lands without a lecture.
 Confidence: strong
-Suggested post: ${quote}
+Suggested post: ${PLAIN}
 `;
 }
 
@@ -82,7 +84,8 @@ test("a self-serve plan does not reply unless the author summoned us", async () 
   assert.equal(held.posted.length, 0);
   assert.equal(held.state.reviews[0].url, "https://x.com/someone/status/100");
   assert.match(held.state.reviews[0].intentUrl, /^https:\/\/x\.com\/intent\/tweet\?in_reply_to=100&text=/);
-  assert.match(decodeURIComponent(held.state.reviews[0].intentUrl), new RegExp(death.quote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(decodeURIComponent(held.state.reviews[0].intentUrl), /The hour changed and the habit did not/);
+  assert.equal(decodeURIComponent(held.state.reviews[0].intentUrl).includes(death.quote), false);
   assert.equal(held.state.posts[0].held, true);
   assert.equal(held.state.posts[0].text.includes("@"), false);
 
@@ -92,7 +95,7 @@ test("a self-serve plan does not reply unless the author summoned us", async () 
     policy: { tier: "self-serve", mode: "reply" },
   });
   assert.equal(summoned.results[0].disposition, "posted");
-  assert.equal(summoned.posted[0].text, death.quote);
+  assert.equal(summoned.posted[0].text, PLAIN);
   assert.equal(summoned.posted[0].inReplyToTweetId, "101");
   assert.equal(summoned.posted[0].quoteTweetId, undefined);
   assert.equal(summoned.posted[0].text.includes("@sama"), false);
@@ -166,7 +169,7 @@ test("one Stockholm window that crosses UTC midnight still spends the cap once",
     now: new Date("2026-01-16T08:00:00.000Z"),
   });
   assert.equal(nextWindow.results[0].disposition, "posted");
-  assert.equal(nextWindow.posted[0].text, science.quote);
+  assert.equal(nextWindow.posted[0].text, PLAIN);
 });
 
 test("the write sent to X is a reply and does not name the account", async () => {

@@ -28,8 +28,8 @@ function reviewRecord({ item, verdict, parsed, at, reason }) {
     summary: String(item.summary || "").slice(0, 500),
     authorUsername: item.authorUsername || "",
     conversationId: item.conversationId || null,
-    intentUrl: item.source === "x" && verdict.quote
-      ? intentReplyUrl(item.id, verdict.quote)
+    intentUrl: item.source === "x" && verdict.voiceOk && verdict.postText
+      ? intentReplyUrl(item.id, verdict.postText)
       : null,
     quoteId: verdict.quoteId,
     quote: verdict.quote,
@@ -38,7 +38,7 @@ function reviewRecord({ item, verdict, parsed, at, reason }) {
     why: parsed.why || verdict.why || "",
     confidence: parsed.confidence,
     suggestedPost: verdict.heldPost || verdict.postText,
-    safePost: verdict.quote,
+    safePost: verdict.voiceOk ? verdict.postText : "",
     reason,
     createdAt: at,
     issueUrl: null,

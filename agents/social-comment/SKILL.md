@@ -57,7 +57,7 @@ Quote: "<verbatim quote from corpus>"
 Source: <work>, <year> — <source note>
 Why it fits: <one sentence on the thematic connection to the input>
 Confidence: <strong | borderline>
-Suggested post: <the quote, formatted as Twain would post it — see posting note below>
+Suggested post: <the public text, in the approved voice — see posting note. Not the corpus quote.>
 ```
 
 For no match:
@@ -71,7 +71,11 @@ If you return a `borderline` confidence match, treat it as a recommendation to H
 
 ### Posting note
 
-The suggested post is the quote itself, presented in Twain's voice — no hashtags, no "as Mark Twain once said," no explanation of the joke. He doesn't caption his own wit. A dateline-style aside in his register is acceptable if it sharpens the fit (e.g. a dry "Some things don't take a hundred years to confirm.") but keep it rare and short; the quote should carry the post. Never name a living individual in the framing — keep it to the level of types, the way the verified quotes themselves do.
+The Quote line is private provenance. Copy it from the corpus. It is not the tweet, and it is not a joke to paste under the news.
+
+The Suggested post is the only text a reader sees. Write it like the posts in `references/approved-posts.json`: contemporary English, short paragraphs, first person, dry, specific, understandable on a first reading. A reader in 2026 should not need a glossary. Do not paste the corpus quote into that text. Do not tell a nineteenth-century joke in period diction, and do not use thou, hath, whilst, or inverted antique syntax. If the point cannot be said in that plain voice, return SKIP.
+
+The three hard rules still govern the Quote line. The Suggested post is persona prose in the approved voice. It is not a quotation, and it must not be presented as a line from an old book. Never name a living individual. No hashtags. No @mentions.
 
 ## Why "skip" is the default disposition
 

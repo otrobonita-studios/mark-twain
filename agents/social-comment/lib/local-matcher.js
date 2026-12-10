@@ -2,8 +2,8 @@
 
 /**
  * Default matcher when no paid model is configured.
- * It never writes a line. It only selects a corpus quote whose themes
- * the item's words actually touch, and it would rather SKIP.
+ * It never writes a line, and it will not publish a corpus quote in
+ * place of the plain voice. A theme hit is still a SKIP.
  */
 
 const THEME_WORDS = [
@@ -39,34 +39,17 @@ function themeScore(entry, themes) {
   return (entry.themes || []).reduce((count, theme) => count + (themes.has(theme) ? 1 : 0), 0);
 }
 
-function formatMatch(entry, confidence) {
-  const year = entry.year == null ? "n.d." : String(entry.year);
-  return [
-    "MATCH",
-    `Quote: "${entry.quote}"`,
-    `Source: ${entry.work}, ${year} — ${entry.source_note}`,
-    "Why it fits: The story and the line share the same human habit.",
-    `Confidence: ${confidence}`,
-    `Suggested post: ${entry.quote}`,
-    "",
-  ].join("\n");
-}
-
 function matchLocally({ corpus, item }) {
   const themes = detectedThemes(`${item?.title || ""}\n${item?.summary || ""}`);
-  let best = null;
   let bestScore = 0;
   for (const entry of corpus) {
     const value = themeScore(entry, themes);
-    if (value > bestScore) {
-      best = entry;
-      bestScore = value;
-    }
+    if (value > bestScore) bestScore = value;
   }
-  if (!best || bestScore < 1) {
+  if (bestScore < 1) {
     return "SKIP\nReason: No corpus quote addresses this theme\n";
   }
-  return formatMatch(best, bestScore >= 2 ? "strong" : "borderline");
+  return "SKIP\nReason: A theme is in range, but this run has no model and will not publish the old line by itself.\n";
 }
 
 module.exports = { matchLocally, detectedThemes };

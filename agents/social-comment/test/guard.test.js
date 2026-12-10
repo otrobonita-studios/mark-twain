@@ -35,7 +35,9 @@ const UNION = [
   "To succeed in life, you need two things: ignorance and confidence.",
 ];
 
-function match(quote, { confidence = "strong", post = quote, why = "It fits the hour." } = {}) {
+const PLAIN = "The hour changed and the habit did not. A reader can follow the point without a phrase book.";
+
+function match(quote, { confidence = "strong", post = PLAIN, why = "It fits the hour." } = {}) {
   return parseMatcherOutput(`MATCH
 Quote: "${quote}"
 Source: Somewhere, 1897 — a note
@@ -51,8 +53,14 @@ const item = { id: "s1", title: "A rumor outruns the correction", summary: "Pape
 test("corpus quotes pass the verbatim guard and fail a one-word trim", () => {
   const ok = evaluateMatch(match(death.quote), { corpus, blocklist, item, limits });
   assert.equal(ok.disposition, "post");
-  assert.equal(ok.postText, death.quote);
+  assert.equal(ok.postText, PLAIN);
+  assert.equal(ok.postText.includes(death.quote), false);
   assert.equal(ok.quoteId, death.id);
+
+  const bare = evaluateMatch(match(death.quote, { post: death.quote }), { corpus, blocklist, item, limits });
+  assert.equal(bare.disposition, "dropped");
+  assert.match(bare.reason, /corpus line/);
+  assert.equal(bare.postText, "");
 
   const trimmed = blush.quote.replace(" Or needs to.", "");
   const bad = evaluateMatch(match(trimmed), { corpus, blocklist, item, limits });
@@ -101,36 +109,43 @@ test("blocklist is the union of both former copies, and it beats the corpus", ()
 
 test("a living name, a handle, or a hashtag is held instead of posted", () => {
   const named = evaluateMatch(match(death.quote, {
-    post: `${death.quote}\nJane Doe will read this in the morning.`,
+    post: "Jane Doe will read this in the morning, and the correction will still be late.",
   }), { corpus, blocklist, item, limits });
   assert.equal(named.disposition, "review");
   assert.match(named.reason, /Jane Doe/);
-  assert.equal(named.postText, death.quote);
+  assert.equal(named.postText, "");
 
   const handle = evaluateMatch(match(death.quote, {
-    post: `${death.quote} @someone`,
+    post: "The correction arrived late, and @someone had already printed the rumor as fact.",
   }), { corpus, blocklist, item, limits });
   assert.equal(handle.disposition, "review");
   assert.match(handle.reason, /handle/);
 
   const tagged = evaluateMatch(match(death.quote, {
-    post: `${death.quote} #news`,
+    post: "The correction arrived late, and the afternoon edition still wanted a #news stamp.",
   }), { corpus, blocklist, item, limits });
   assert.equal(tagged.disposition, "review");
   assert.match(tagged.reason, /hashtag/);
 });
 
-test("a short aside with no person in it may stand, and a long quote is not cut", () => {
+test("a plain post may stand, and a corpus line is not published in its place", () => {
   const aside = evaluateMatch(match(death.quote, {
-    post: `${death.quote}\nSome things don't take a hundred years to confirm.`,
+    post: "Some things don't take a hundred years to confirm. The afternoon edition was simply early.",
   }), { corpus, blocklist, item, limits });
   assert.equal(aside.disposition, "post");
   assert.match(aside.postText, /Some things don't take a hundred years to confirm\./);
-  assert.match(aside.postText, /The report of my death was an exaggeration\./);
+  assert.equal(aside.postText.includes(death.quote), false);
 
-  const long = evaluateMatch(match(yankee.quote), { corpus, blocklist, item, limits });
-  assert.equal(long.disposition, "review");
-  assert.match(long.reason, /Refusing to shorten/);
+  const antique = evaluateMatch(match(death.quote, {
+    post: "Thou hath heard the rumor, whilst the correction still sought its shoes and a reader.",
+  }), { corpus, blocklist, item, limits });
+  assert.equal(antique.disposition, "dropped");
+  assert.match(antique.reason, /antique English/);
+
+  const long = evaluateMatch(match(yankee.quote, { post: yankee.quote }), { corpus, blocklist, item, limits });
+  assert.equal(long.disposition, "dropped");
+  assert.match(long.reason, /corpus line/);
+  assert.equal(long.postText, "");
   assert.ok([...yankee.quote].length > 280);
 });
 

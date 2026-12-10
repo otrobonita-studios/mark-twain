@@ -23,16 +23,15 @@ test("the local matcher skips a story with no theme and never invents a line", (
   }));
   assert.equal(skip.type, "skip");
 
-  const strong = parseMatcherOutput(matchLocally({
+  const themed = parseMatcherOutput(matchLocally({
     corpus,
     item: {
       title: "Congress and the election",
       summary: "Lawmakers returned for the campaign season.",
     },
   }));
-  assert.equal(strong.type, "match");
-  assert.equal(strong.confidence, "strong");
-  assert.ok(corpus.some((entry) => entry.quote === strong.quote));
+  assert.equal(themed.type, "skip");
+  assert.match(themed.reason, /will not publish the old line/);
 });
 
 test("one scheduled firing posts at most one line even when the window cap is 2", async () => {
@@ -54,7 +53,8 @@ test("one scheduled firing posts at most one line even when the window cap is 2"
     replyPolicy: { standalone: true, tier: "self-serve", mode: "reply" },
     complete: async (prompt) => {
       const quoteText = prompt.item.id === "a" ? quote : other;
-      return `MATCH\nQuote: "${quoteText}"\nSource: A book, 1897 — note\nWhy it fits: It fits.\nConfidence: strong\nSuggested post: ${quoteText}\n`;
+      const plain = "The hour changed and the habit did not. A reader can follow the point without a phrase book.";
+      return `MATCH\nQuote: "${quoteText}"\nSource: A book, 1897 — note\nWhy it fits: It fits.\nConfidence: strong\nSuggested post: ${plain}\n`;
     },
     postTweet: async (text, meta = {}) => {
       posted.push({ text, meta });

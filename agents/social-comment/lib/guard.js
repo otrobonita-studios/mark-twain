@@ -1,5 +1,7 @@
 "use strict";
 
+const { judgeVoice } = require("./voice");
+
 const ALLOWED_PHRASES = [
   "mark twain",
   "united states",
@@ -66,10 +68,6 @@ function stripWrappingQuotes(value) {
   return text;
 }
 
-function framingOf(post, quote) {
-  return post.split(quote).join(" ").replace(/\s+/g, " ").trim();
-}
-
 function individualInFraming(framing, item) {
   const phrases = framing.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3}\b/g) || [];
   for (const phrase of phrases) {
@@ -90,12 +88,11 @@ function codePointLength(value) {
 
 /**
  * Decide whether a parsed MATCH may be posted.
- * Verbatim corpus membership and the blocklist are hard drops.
- * Unsafe framing is held for a person; the quote itself is not rewritten.
+ * The corpus line is provenance. The public text has to pass the voice
+ * check. A bare nineteenth-century quote is never the fallback post.
  */
 function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
   const maxPostLength = limits?.maxPostLength || 280;
-  const maxFramingLength = limits?.maxFramingLength || 140;
 
   if (!parsed || parsed.type === "skip") {
     return { disposition: "skip", reason: parsed?.reason || "No match" };
@@ -122,16 +119,6 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
     };
   }
 
-  const candidate = suggested.includes(entry.quote) ? suggested : entry.quote;
-  const framing = framingOf(candidate, entry.quote);
-  const problems = [];
-  if (framing.length > maxFramingLength) problems.push("framing is too long");
-  if (/#/.test(candidate)) problems.push("post contains a hashtag");
-  if (/@\w/.test(framing)) problems.push("framing contains a handle");
-  const named = individualInFraming(framing, item);
-  if (named) problems.push(`framing names an individual (${named})`);
-
-  const tooLong = codePointLength(candidate) > maxPostLength;
   const base = {
     entry,
     quote: entry.quote,
@@ -139,14 +126,33 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
     why: parsed.why || "",
     confidence: parsed.confidence,
     source: formatSource(entry),
+    voiceOk: false,
   };
+  const voice = judgeVoice(suggested, corpus);
+  if (!voice.ok) {
+    return {
+      ...base,
+      disposition: "dropped",
+      reason: voice.reason,
+      postText: "",
+      heldPost: suggested,
+    };
+  }
+
+  const candidate = suggested;
+  const problems = [];
+  if (/#/.test(candidate)) problems.push("post contains a hashtag");
+  if (/@\w/.test(candidate)) problems.push("post contains a handle");
+  const named = individualInFraming(candidate, item);
+  if (named) problems.push(`post names an individual (${named})`);
+  const tooLong = codePointLength(candidate) > maxPostLength;
 
   if (tooLong) {
     return {
       ...base,
       disposition: "review",
-      reason: `Post is ${codePointLength(candidate)} characters. Refusing to shorten a verbatim quote.`,
-      postText: entry.quote,
+      reason: `Post is ${codePointLength(candidate)} characters. Refusing to cut it, and refusing to fall back to the corpus line.`,
+      postText: "",
       heldPost: candidate,
     };
   }
@@ -155,7 +161,7 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
       ...base,
       disposition: "review",
       reason: problems.join("; "),
-      postText: entry.quote,
+      postText: "",
       heldPost: candidate,
     };
   }
@@ -163,7 +169,8 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
   return {
     ...base,
     disposition: "post",
-    postText: framing ? candidate : entry.quote,
+    postText: candidate,
+    voiceOk: true,
   };
 }
 

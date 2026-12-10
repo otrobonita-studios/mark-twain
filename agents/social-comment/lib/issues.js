@@ -28,7 +28,7 @@ async function openReviewIssue({ env, review, fetchImpl }) {
   const title = `Reply: ${review.title}`.replace(/\s+/g, " ").trim().slice(0, 120);
   const body = [
     "A reply for @TwainMkII that was not sent automatically.",
-    "Nothing has been posted. If you reply yourself, reply with a verbatim corpus line, and do not name a living person. The reply link is enough; do not add an @mention.",
+    "Nothing has been posted. If you reply yourself, use the suggested post. It is plain English in the account's voice. Do not paste the corpus quote, and do not name a living person. The reply link is enough; do not add an @mention.",
     "",
     review.url ? `**Target post:** ${review.url}` : "**Target post:** missing",
     review.intentUrl ? `**Reply in one click:** ${review.intentUrl}` : "",
