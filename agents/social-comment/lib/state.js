@@ -42,6 +42,12 @@ function quoteAlreadyPosted(state, quoteId) {
   return state.posts.some((post) => post.quoteId === quoteId && post.dryRun === false && !post.held);
 }
 
+function textAlreadyPosted(state, text) {
+  const norm = String(text || "").trim();
+  if (!norm) return false;
+  return state.posts.some((post) => post.text === norm && post.dryRun === false && !post.held);
+}
+
 function storyAlreadySettled(state, storyId, live) {
   const prior = state.seen[storyId];
   if (!prior) return false;
@@ -55,5 +61,6 @@ module.exports = {
   loadState,
   saveState,
   quoteAlreadyPosted,
+  textAlreadyPosted,
   storyAlreadySettled,
 };

@@ -10,20 +10,21 @@ const { runPipeline } = require("../lib/pipeline");
 const { buildPrompt } = require("../lib/prompt");
 
 const root = path.join(__dirname, "..");
-const corpus = loadCorpus(path.join(root, "references", "quote-corpus.json"));
+const corpus = loadCorpus(path.join(root, "references", "retired-quotes.json"));
 const blocklist = loadBlocklist(path.join(root, "references", "misattributions.md"));
 const skillText = fs.readFileSync(path.join(root, "SKILL.md"), "utf8");
 const death = corpus.find((entry) => entry.id === "death-report-exaggerated");
 const congress = corpus.find((entry) => entry.id === "congress-idiot-repeat");
 const science = corpus.find((entry) => entry.id === "life-on-mississippi-science-conjecture");
 
+const PLAIN = "The hour changed and the habit did not. A reader can follow the point without a phrase book.";
+
 function block(quote, confidence, post) {
+  const text = post === undefined ? PLAIN : post;
   return `MATCH
-Quote: "${quote}"
-Source: A book, 1897 — a note
 Why it fits: The irony lands without a lecture.
 Confidence: ${confidence}
-Suggested post: ${post || quote}
+Suggested post: ${text}
 `;
 }
 
@@ -44,6 +45,7 @@ async function run({
   state = emptyState(),
   cap = 1,
   now = new Date("2026-12-08T15:00:00.000Z"),
+  standalone = false,
 }) {
   const posted = [];
   let calls = 0;
@@ -56,7 +58,7 @@ async function run({
     config: { dailyPostCap: cap, maxPostLength: 280, maxFramingLength: 140 },
     live,
     now,
-    replyPolicy: { tier: "enterprise", mode: "reply", allowAny: true },
+    replyPolicy: { tier: "enterprise", mode: "reply", allowAny: true, standalone },
     complete: async () => {
       if (calls >= replies.length) throw new Error("matcher called more times than the test prepared");
       const reply = replies[calls];
@@ -95,8 +97,7 @@ test("a borderline match is queued and not posted", async () => {
   assert.match(results[0].reason, /Borderline/);
   assert.deepEqual(posted, []);
   assert.equal(state.reviews.length, 1);
-  assert.equal(state.reviews[0].quoteId, death.id);
-  assert.equal(state.reviews[0].quote, death.quote);
+  assert.equal(state.reviews[0].quote, PLAIN);
   assert.equal(state.posts.length, 0);
 });
 
@@ -107,7 +108,7 @@ test("dry-run is the default path and does not call X", async () => {
     live: false,
   });
   assert.equal(results[0].disposition, "dry_run");
-  assert.equal(results[0].text, science.quote);
+  assert.equal(results[0].text, PLAIN);
   assert.deepEqual(posted, []);
   assert.equal(state.posts[0].dryRun, true);
   assert.equal(state.posts[0].tweetId, null);
@@ -116,12 +117,12 @@ test("dry-run is the default path and does not call X", async () => {
 test("a strong live match posts the verbatim line once", async () => {
   const { results, posted, state } = await run({
     items: [story("live-1", "The afternoon papers buried the correction")],
-    replies: [block(death.quote, "strong", `${death.quote}\nSome things don't take a hundred years to confirm.`)],
+    replies: [block(death.quote, "strong", "Some things don't take a hundred years to confirm. The afternoon edition was simply early.")],
     live: true,
   });
   assert.equal(results[0].disposition, "posted");
   assert.equal(posted.length, 1);
-  assert.match(posted[0], /The report of my death was an exaggeration\./);
+  assert.equal(posted[0].includes(death.quote), false);
   assert.equal(posted[0].includes("Jane"), false);
   assert.equal(state.posts[0].dryRun, false);
   assert.equal(state.posts[0].tweetId, "tweet-1");
@@ -173,7 +174,7 @@ test("a dry-run preview does not spend the quote or the story for a later live p
   });
   assert.equal(live.results[0].disposition, "posted");
   assert.equal(live.posted.length, 1);
-  assert.equal(live.posted[0], science.quote);
+  assert.equal(live.posted[0], PLAIN);
 });
 
 test("the daily cap stops a second strong post and lets it try the next day", async () => {
@@ -183,8 +184,8 @@ test("the daily cap stops a second strong post and lets it try the next day", as
       story("cap-2", "Second folly"),
     ],
     replies: [
-      block(death.quote, "strong"),
-      block(science.quote, "strong"),
+      block(death.quote, "strong", PLAIN),
+      block(science.quote, "strong", "The second story can stand on its own. The first one already spent the day."),
     ],
     live: true,
     cap: 1,
@@ -204,14 +205,14 @@ test("the daily cap stops a second strong post and lets it try the next day", as
 
   const nextDay = await run({
     items: [story("cap-2", "Second folly")],
-    replies: [block(science.quote, "strong")],
+    replies: [block(science.quote, "strong", "A new day can carry a new sentence. Yesterday's line stays where it was.")],
     live: true,
     cap: 1,
     state: day.state,
     now: new Date("2026-12-09T15:00:00.000Z"),
   });
   assert.equal(nextDay.results[0].disposition, "posted");
-  assert.equal(nextDay.posted[0], science.quote);
+  assert.match(nextDay.posted[0], /A new day can carry a new sentence/);
 });
 
 test("a skip does not consume the cap, and a fake or blocklisted line is dropped", async () => {
@@ -224,33 +225,55 @@ test("a skip does not consume the cap, and a fake or blocklisted line is dropped
     ],
     replies: [
       "SKIP\nReason: Only weak/topical matches available\n",
-      block("Man is the only animal that blushes.", "strong"),
-      block("The reports of my death have been greatly exaggerated.", "strong"),
-      block(death.quote, "strong"),
+      block("blush", "strong", "Man is the only animal that blushes. Or needs to."),
+      block("block", "strong", "The reports of my death have been greatly exaggerated. The afternoon edition prefers the longer lie."),
+      block(death.quote, "strong", PLAIN),
     ],
     live: true,
     cap: 1,
   });
   assert.deepEqual(results.map((result) => result.disposition), ["skip", "dropped", "dropped", "posted"]);
-  assert.match(results[1].reason, /exact string/);
+  assert.match(results[1].reason, /retired quotation/);
   assert.match(results[2].reason, /blocklist/);
   assert.equal(posted.length, 1);
-  assert.equal(posted[0], death.quote);
+  assert.equal(posted[0], PLAIN);
   assert.equal(state.reviews.length, 0);
 });
 
 test("unsafe framing is held even when the match is strong", async () => {
   const { results, posted, state } = await run({
     items: [story("name-1", "Jane Doe opens a hearing")],
-    replies: [block(death.quote, "strong", `${death.quote}\nJane Doe has outdone the afternoon edition.`)],
+    replies: [block(death.quote, "strong", "Jane Doe has outdone the afternoon edition, and the correction is still in the hall.")],
     live: true,
   });
   assert.equal(results[0].disposition, "review");
   assert.match(results[0].reason, /Jane Doe|Jane/);
   assert.deepEqual(posted, []);
   assert.equal(state.reviews.length, 1);
-  assert.equal(state.reviews[0].safePost, death.quote);
   assert.match(state.reviews[0].suggestedPost, /Jane/);
+});
+
+test("a standalone run keeps reading until one strong post, then stops", async () => {
+  const { results, posted, calls } = await run({
+    items: [
+      story("scan-1", "First noise"),
+      story("scan-2", "Second noise"),
+      story("scan-3", "The one that lands"),
+      story("scan-4", "Should not be judged"),
+    ],
+    replies: [
+      "SKIP\nReason: Only a stretch\n",
+      "SKIP\nReason: Only a stretch\n",
+      block("x", "strong", "The third story is the one that lands. The first two were only noise."),
+      block("y", "strong", "This fourth story should never reach the model."),
+    ],
+    live: true,
+    cap: 2,
+    standalone: true,
+  });
+  assert.deepEqual(results.map((result) => result.disposition), ["skip", "skip", "posted"]);
+  assert.equal(posted.length, 1);
+  assert.equal(calls, 3);
 });
 
 test("the prompt handed to the model is the skill plus the corpus", () => {
@@ -260,8 +283,8 @@ test("the prompt handed to the model is the skill plus the corpus", () => {
     blocklist,
     item: story("p1", "School boards invent a new requirement"),
   });
-  assert.match(prompt.system, /Retrieve, never generate/);
-  assert.match(prompt.system, /When in doubt, post nothing/);
+  assert.match(prompt.system, /Modernize the viewpoint/);
+  assert.match(prompt.system, /When it would be a stretch, skip/);
   assert.match(prompt.system, /Never touch the blocklist/);
   assert.match(prompt.user, /School boards invent a new requirement/);
   assert.match(prompt.user, /Cauliflower is nothing but cabbage with a college education\./);
