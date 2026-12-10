@@ -5,6 +5,7 @@ const { parseMatcherOutput } = require("./parse");
 const { evaluateMatch } = require("./guard");
 const {
   quoteAlreadyPosted,
+  textAlreadyPosted,
   storyAlreadySettled,
 } = require("./state");
 const { slotForInstant, postsInSlot } = require("./schedule");
@@ -109,7 +110,7 @@ async function runPipeline({
     if (state.capped[item.id] === today) {
       results.push({ disposition: "capped", storyId: item.id, reason: "Daily cap already applied to this story." });
       log({ disposition: "capped", storyId: item.id, reason: "already capped today" });
-      continue;
+      break;
     }
     if (item.protected || item.replyLimited) {
       remember(state, item.id, "ineligible", at);
@@ -143,7 +144,7 @@ async function runPipeline({
         reason: `Daily cap of ${config.dailyPostCap} is spent.`,
       });
       log({ disposition: "capped", storyId: item.id, reason: "daily cap already spent" });
-      continue;
+      break;
     }
 
     let parsed;
@@ -192,7 +193,7 @@ async function runPipeline({
       continue;
     }
 
-    if (quoteAlreadyPosted(state, verdict.quoteId)) {
+    if ((verdict.quoteId && quoteAlreadyPosted(state, verdict.quoteId)) || textAlreadyPosted(state, verdict.postText)) {
       remember(state, item.id, "deduped_quote", at);
       results.push({
         disposition: "deduped_quote",
@@ -201,6 +202,17 @@ async function runPipeline({
         reason: "This quote was already posted.",
       });
       log({ disposition: "deduped_quote", storyId: item.id, quoteId: verdict.quoteId });
+      continue;
+    }
+
+    if (policy.standalone && parsed.confidence !== "strong" && verdict.disposition === "post") {
+      remember(state, item.id, "skip", at);
+      results.push({
+        disposition: "skip",
+        storyId: item.id,
+        reason: "Not strong enough. Looking further down the feed.",
+      });
+      log({ disposition: "skip", storyId: item.id, reason: "not strong" });
       continue;
     }
 
@@ -298,6 +310,7 @@ async function runPipeline({
         text: verdict.postText,
       });
       if (save) await save();
+      if (policy.standalone) break;
       continue;
     }
 
@@ -332,6 +345,7 @@ async function runPipeline({
       tweetId: posted.tweetId,
     });
     if (save) await save();
+    if (policy.standalone) break;
   }
 
   const errors = results.filter((result) => result.disposition === "error");

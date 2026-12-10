@@ -2,9 +2,9 @@
 
 Two jobs, both on GitHub Actions, and neither one starts a conversation it cannot finish.
 
-The hourly job posts **twice** in a Stockholm day, from RSS, with a line taken from the corpus. It does not read X. The weekly job reads the accounts @TwainMkII follows and opens a few `twain-review` issues. The owner posts those replies by hand. A link in the issue opens the reply already filled in.
+The hourly job posts **twice** in a Stockholm day, from RSS. It reads down the feeds until it has one strong post in the voice of `references/quote-corpus.json`, then stops. RSS itself costs nothing. A story that does not land is skipped and the next one is read. The old quotations are in `references/retired-quotes.json` and are not posted. The job does not read X. The weekly job reads the accounts @TwainMkII follows and opens a few `twain-review` issues. The owner posts those replies by hand. A link in the issue opens the reply already filled in.
 
-Dry-run is the default. A strong match is the only thing that can be sent automatically, and only after the verbatim and blocklist checks.
+Dry-run is the default on a fresh checkout. On the scheduled job and on a manual run with Dry-run left off, a strong post is sent after the voice check and the blocklist. A retired quotation is not a post.
 
 ## Posts, twice a day
 
@@ -30,9 +30,9 @@ If the post mentions @TwainMkII or quotes one of its posts, and the run is live,
 
 ## The matcher
 
-When `ANTHROPIC_API_KEY` is set, the matcher is Claude Haiku 5.5 (`claude-haiku-5-5`), at low effort. That is the current cheap model on Anthropic's docs: $0.10 per million input tokens and $0.50 per million output tokens while the prompt stays under 100,000 tokens. Override the id with `ANTHROPIC_MODEL`. The guard is unchanged: a line that is not an exact corpus string, or that hits the blocklist, is dropped.
+When `ANTHROPIC_API_KEY` is set, the matcher is Claude Haiku 5.5 (`claude-haiku-5-5`), at low effort. That is the current cheap model on Anthropic's docs: $0.10 per million input tokens and $0.50 per million output tokens while the prompt stays under 100,000 tokens. Override the id with `ANTHROPIC_MODEL`. The guard drops a post that repeats a retired quotation, hits the blocklist, or reads like antique English. It does not fall back to the old line.
 
-With no key at all, matching stays local. It only returns a corpus quote or SKIP.
+With no key at all, the local matcher skips. It will not publish a retired quotation by itself.
 
 `LLM_PROVIDER=deepseek` or `openai`, or a `DEEPSEEK_API_KEY` / `LLM_API_KEY` without an Anthropic key, still selects those overrides. If both keys are present, Anthropic wins unless `LLM_PROVIDER` says otherwise.
 

@@ -1,5 +1,7 @@
 "use strict";
 
+const { judgeVoice } = require("./voice");
+
 const ALLOWED_PHRASES = [
   "mark twain",
   "united states",
@@ -89,13 +91,12 @@ function codePointLength(value) {
 }
 
 /**
- * Decide whether a parsed MATCH may be posted.
- * Verbatim corpus membership and the blocklist are hard drops.
- * Unsafe framing is held for a person; the quote itself is not rewritten.
+ * The public post is new prose in the account's voice.
+ * A retired quotation, a blocklisted fake, or antique English is dropped.
+ * A name, a handle, or a hashtag is held. Nothing falls back to an old line.
  */
 function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
   const maxPostLength = limits?.maxPostLength || 280;
-  const maxFramingLength = limits?.maxFramingLength || 140;
 
   if (!parsed || parsed.type === "skip") {
     return { disposition: "skip", reason: parsed?.reason || "No match" };
@@ -104,50 +105,53 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
     return { disposition: "skip", reason: "Matcher output was not a MATCH" };
   }
 
-  const suggested = stripWrappingQuotes(parsed.suggestedPost || "");
-  const entry = exactCorpusMatch(parsed.quote, corpus);
-  if (matchesBlocklist(parsed.quote, blocklist) || (suggested && matchesBlocklist(suggested, blocklist))) {
+  const suggested = stripWrappingQuotes(parsed.suggestedPost || parsed.quote || "");
+  const entry = {
+    id: "voice",
+    work: "@TwainMkII",
+    year: 2026,
+    source_note: "written for this story",
+    quote: suggested,
+  };
+  if (matchesBlocklist(suggested, blocklist) || matchesBlocklist(parsed.quote, blocklist)) {
     return {
       disposition: "dropped",
-      reason: "Quote matches the misattribution blocklist",
-      quote: String(entry?.quote || parsed.quote || "").slice(0, 240),
-      quoteId: entry?.id,
+      reason: "Post matches the misattribution blocklist",
+      quote: suggested.slice(0, 240),
     };
   }
-  if (!entry) {
-    return {
-      disposition: "dropped",
-      reason: "Quote is not an exact string from quote-corpus.json",
-      quote: typeof parsed.quote === "string" ? parsed.quote.slice(0, 240) : "",
-    };
-  }
-
-  const candidate = suggested.includes(entry.quote) ? suggested : entry.quote;
-  const framing = framingOf(candidate, entry.quote);
-  const problems = [];
-  if (framing.length > maxFramingLength) problems.push("framing is too long");
-  if (/#/.test(candidate)) problems.push("post contains a hashtag");
-  if (/@\w/.test(framing)) problems.push("framing contains a handle");
-  const named = individualInFraming(framing, item);
-  if (named) problems.push(`framing names an individual (${named})`);
-
-  const tooLong = codePointLength(candidate) > maxPostLength;
+  const voice = judgeVoice(suggested, corpus);
   const base = {
     entry,
-    quote: entry.quote,
-    quoteId: entry.id,
+    quote: suggested,
+    quoteId: null,
     why: parsed.why || "",
     confidence: parsed.confidence,
     source: formatSource(entry),
+    voiceOk: false,
   };
+  if (!voice.ok) {
+    return {
+      ...base,
+      disposition: "dropped",
+      reason: voice.reason,
+      postText: "",
+      heldPost: suggested,
+    };
+  }
 
-  if (tooLong) {
+  const problems = [];
+  if (/#/.test(suggested)) problems.push("post contains a hashtag");
+  if (/@\w/.test(suggested)) problems.push("post contains a handle");
+  const named = individualInFraming(suggested, item);
+  if (named) problems.push(`post names an individual (${named})`);
+  if (codePointLength(suggested) > maxPostLength) {
     return {
       ...base,
       disposition: "review",
-      reason: `Post is ${codePointLength(candidate)} characters. Refusing to shorten a verbatim quote.`,
-      postText: entry.quote,
-      heldPost: candidate,
+      reason: `Post is ${codePointLength(suggested)} characters. Refusing to cut it.`,
+      postText: "",
+      heldPost: suggested,
     };
   }
   if (problems.length) {
@@ -155,15 +159,16 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
       ...base,
       disposition: "review",
       reason: problems.join("; "),
-      postText: entry.quote,
-      heldPost: candidate,
+      postText: "",
+      heldPost: suggested,
     };
   }
 
   return {
     ...base,
     disposition: "post",
-    postText: framing ? candidate : entry.quote,
+    postText: suggested,
+    voiceOk: true,
   };
 }
 

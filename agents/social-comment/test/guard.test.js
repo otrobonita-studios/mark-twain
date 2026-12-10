@@ -9,7 +9,7 @@ const { evaluateMatch, matchesBlocklist } = require("../lib/guard");
 const { parseMatcherOutput } = require("../lib/parse");
 
 const root = path.join(__dirname, "..");
-const corpus = loadCorpus(path.join(root, "references", "quote-corpus.json"));
+const corpus = loadCorpus(path.join(root, "references", "retired-quotes.json"));
 const blocklist = loadBlocklist(path.join(root, "references", "misattributions.md"));
 const death = corpus.find((entry) => entry.id === "death-report-exaggerated");
 const blush = corpus.find((entry) => entry.id === "following-equator-blushes");
@@ -48,16 +48,16 @@ Suggested post: ${post}
 const limits = { maxPostLength: 280, maxFramingLength: 140 };
 const item = { id: "s1", title: "A rumor outruns the correction", summary: "Papers printed a death that had not happened." };
 
-test("corpus quotes pass the verbatim guard and fail a one-word trim", () => {
-  const ok = evaluateMatch(match(death.quote), { corpus, blocklist, item, limits });
+test("a plain post may go out, and a retired quotation may not", () => {
+  const ok = evaluateMatch(match(death.quote, {
+    post: "The afternoon edition was early. The man himself was not.",
+  }), { corpus, blocklist, item, limits });
   assert.equal(ok.disposition, "post");
-  assert.equal(ok.postText, death.quote);
-  assert.equal(ok.quoteId, death.id);
+  assert.equal(ok.postText.includes(death.quote), false);
 
-  const trimmed = blush.quote.replace(" Or needs to.", "");
-  const bad = evaluateMatch(match(trimmed), { corpus, blocklist, item, limits });
-  assert.equal(bad.disposition, "dropped");
-  assert.match(bad.reason, /exact string/);
+  const bare = evaluateMatch(match(death.quote, { post: death.quote }), { corpus, blocklist, item, limits });
+  assert.equal(bare.disposition, "dropped");
+  assert.match(bare.reason, /retired quotation/);
 });
 
 test("blocklist is the union of both former copies, and it beats the corpus", () => {
@@ -101,37 +101,36 @@ test("blocklist is the union of both former copies, and it beats the corpus", ()
 
 test("a living name, a handle, or a hashtag is held instead of posted", () => {
   const named = evaluateMatch(match(death.quote, {
-    post: `${death.quote}\nJane Doe will read this in the morning.`,
+    post: "Jane Doe will read this in the morning, and the correction will still be late.",
   }), { corpus, blocklist, item, limits });
   assert.equal(named.disposition, "review");
   assert.match(named.reason, /Jane Doe/);
-  assert.equal(named.postText, death.quote);
+  assert.equal(named.postText, "");
 
   const handle = evaluateMatch(match(death.quote, {
-    post: `${death.quote} @someone`,
+    post: "The correction arrived late, and @someone had already printed the rumor as fact.",
   }), { corpus, blocklist, item, limits });
   assert.equal(handle.disposition, "review");
   assert.match(handle.reason, /handle/);
 
   const tagged = evaluateMatch(match(death.quote, {
-    post: `${death.quote} #news`,
+    post: "The correction arrived late, and the afternoon edition still wanted a #news stamp.",
   }), { corpus, blocklist, item, limits });
   assert.equal(tagged.disposition, "review");
   assert.match(tagged.reason, /hashtag/);
 });
 
-test("a short aside with no person in it may stand, and a long quote is not cut", () => {
+test("a plain post may stand, and a retired line is not published in its place", () => {
   const aside = evaluateMatch(match(death.quote, {
-    post: `${death.quote}\nSome things don't take a hundred years to confirm.`,
+    post: "Some things don't take a hundred years to confirm. The afternoon edition was simply early.",
   }), { corpus, blocklist, item, limits });
   assert.equal(aside.disposition, "post");
-  assert.match(aside.postText, /Some things don't take a hundred years to confirm\./);
-  assert.match(aside.postText, /The report of my death was an exaggeration\./);
+  assert.equal(aside.postText.includes(death.quote), false);
 
-  const long = evaluateMatch(match(yankee.quote), { corpus, blocklist, item, limits });
-  assert.equal(long.disposition, "review");
-  assert.match(long.reason, /Refusing to shorten/);
-  assert.ok([...yankee.quote].length > 280);
+  const long = evaluateMatch(match(yankee.quote, { post: yankee.quote }), { corpus, blocklist, item, limits });
+  assert.equal(long.disposition, "dropped");
+  assert.match(long.reason, /retired quotation/);
+  assert.equal(long.postText, "");
 });
 
 test("SKIP and a weak confidence produce no match", () => {

@@ -47,10 +47,6 @@ function parseMatcherOutput(text) {
   }
 
   const quoteLine = field(block, "Quote");
-  if (!quoteLine) {
-    return { type: "skip", reason: "MATCH was missing a Quote line" };
-  }
-
   const confidence = field(block, "Confidence").toLowerCase();
   if (confidence !== "strong" && confidence !== "borderline") {
     return {
@@ -63,6 +59,9 @@ function parseMatcherOutput(text) {
 
   const suggestedMatch = block.match(/^Suggested post:\s*([\s\S]*)$/im);
   const suggestedPost = suggestedMatch ? suggestedMatch[1].trim() : "";
+  if (!suggestedPost && !quoteLine) {
+    return { type: "skip", reason: "MATCH was missing the post" };
+  }
 
   return {
     type: "match",

@@ -23,9 +23,9 @@ It powers a public account that posts *as* Mark Twain. The single most important
 
 These are not stylistic preferences. They are the reason the skill exists.
 
-1. **Retrieve, never generate.** Every quote you output MUST be copied verbatim from `references/quote-corpus.json`. You may not write a Twain-sounding line, paraphrase an existing one, "modernize" the wording, stitch two quotes together, or repair a half-remembered quote from your own training. If a line is not in the corpus, it does not exist for this skill. Twain's voice is extremely easy to imitate convincingly — that is exactly why imitation is forbidden here.
+1. **Write the post. Do not quote the books.** The public text is new prose in the voice of `references/quote-corpus.json`. It is not a line from the nineteenth century, and it must not be presented as one. The old quotations live in `references/retired-quotes.json`. Never paste one. Never paste a blocklisted fake.
 
-2. **When in doubt, post nothing.** A skipped post costs nothing. A wrong or weak post costs the account's credibility. If no quote in the corpus genuinely fits the input — or if the only candidates are a stretch — return a SKIP. Silence is always an acceptable, often correct, output. Do not lower the bar to produce a result.
+2. **When it would be a stretch, skip.** A skipped story costs nothing. The runner will read the next story. SKIP when the only joke is a reach, when the item is a bare announcement, or when you cannot say the point in plain English. Do not force a post.
 
 3. **Never touch the blocklist.** `references/misattributions.md` lists famous quotes the internet attributes to Twain that he almost certainly never said (e.g. the "lie travels around the world while truth puts its shoes on" line, "history doesn't repeat but it rhymes"). These are seductive — they are witty, topical, and *feel* like Twain, which is precisely why they spread. If an input seems to call for one of these, that is a trap, not a match. Never output a blocklisted quote, and never output your own version of one.
 
@@ -33,17 +33,13 @@ These are not stylistic preferences. They are the reason the skill exists.
 
 Given an input (news item, topic, or post text):
 
-1. **Read the corpus.** Load `references/quote-corpus.json`. Each entry has the verbatim quote, its source work and year, a source note, and a list of themes.
+1. **Read the voice.** `references/quote-corpus.json` holds posts @TwainMkII has already published. Match that English. Do not copy the posts and do not copy their names.
 
-2. **Identify the input's themes.** What is this story actually about, at the level Twain operated on? He wrote about *types and human nature*, not named individuals. Translate "Senator X took money from lobbyists" into themes like `political corruption`, `money in politics`, `hypocrisy`. Translate a tech-billionaire story into `wealth`, `greed`, `progress-as-illusion`. Matching on human-nature themes is what makes a 120-year-old line land on today's news.
+2. **Say what the story is, in that voice.** Short paragraphs. Specific. A reader in 2026 follows it on the first pass. No antique diction.
 
-3. **Find candidate quotes** whose themes overlap the input's. There may be several, one, or none.
+3. **Judge the post, not a quotation.** Strong means the post lands on this story without a lecture. Topical-but-forced is a SKIP. The runner keeps the next RSS item for you.
 
-4. **Judge fit strictly.** A quote is a *strong* match only if a reader would feel the line was almost written for this moment — the irony or insight clicks without explanation. A quote that is merely "on the same topic" is a *weak* match. Weak matches are SKIPs. Ask: would this make a reader smile or nod at the aptness, or would it make them think "that's a reach"? Only the former passes.
-
-5. **Check the blocklist reflex.** Before finalizing, ask: did I reach for anything *not* in the corpus? Did the input tempt me toward a famous line I "know" is Twain? If so, stop — verify it is genuinely in the corpus, and if it is not, treat its absence as final.
-
-6. **Return the result** in the output format below — either a single matched quote or a SKIP.
+4. **Check the traps.** If you were about to use a famous line you "know" is Twain, it is either retired or blocklisted. Leave it out. If the post cannot stand without it, SKIP.
 
 ## Output format
 
@@ -53,11 +49,9 @@ For a match:
 
 ```
 MATCH
-Quote: "<verbatim quote from corpus>"
-Source: <work>, <year> — <source note>
-Why it fits: <one sentence on the thematic connection to the input>
+Why it fits: <one sentence on why this post lands on the input>
 Confidence: <strong | borderline>
-Suggested post: <the quote, formatted as Twain would post it — see posting note below>
+Suggested post: <the public text, in the approved voice. Not a quotation.>
 ```
 
 For no match:
@@ -71,7 +65,7 @@ If you return a `borderline` confidence match, treat it as a recommendation to H
 
 ### Posting note
 
-The suggested post is the quote itself, presented in Twain's voice — no hashtags, no "as Mark Twain once said," no explanation of the joke. He doesn't caption his own wit. A dateline-style aside in his register is acceptable if it sharpens the fit (e.g. a dry "Some things don't take a hundred years to confirm.") but keep it rare and short; the quote should carry the post. Never name a living individual in the framing — keep it to the level of types, the way the verified quotes themselves do.
+Suggested post is the only text a reader sees. Write it like the examples: contemporary English, short paragraphs, dry, specific. Never name a living individual. No hashtags. No @mentions. Do not wrap the post in quotation marks or attribute it to a book.
 
 ## Why "skip" is the default disposition
 
@@ -88,5 +82,6 @@ When adding to the corpus, follow the schema documented at the top of `reference
 
 ## Reference files
 
-- `references/quote-corpus.json` — the verified, sourced quotes. The ONLY permitted source of output quotes. Read it every run.
+- `references/quote-corpus.json` — the voice. Read it every run. The public post is written in that English, not copied from it.
+- `references/retired-quotes.json` — the old book lines. Never post them.
 - `references/misattributions.md` — famous fake-Twain quotes that must never be used. Read it to stay alert to the traps.

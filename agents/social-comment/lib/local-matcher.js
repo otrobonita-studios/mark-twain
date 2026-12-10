@@ -39,19 +39,6 @@ function themeScore(entry, themes) {
   return (entry.themes || []).reduce((count, theme) => count + (themes.has(theme) ? 1 : 0), 0);
 }
 
-function formatMatch(entry, confidence) {
-  const year = entry.year == null ? "n.d." : String(entry.year);
-  return [
-    "MATCH",
-    `Quote: "${entry.quote}"`,
-    `Source: ${entry.work}, ${year} — ${entry.source_note}`,
-    "Why it fits: The story and the line share the same human habit.",
-    `Confidence: ${confidence}`,
-    `Suggested post: ${entry.quote}`,
-    "",
-  ].join("\n");
-}
-
 function matchLocally({ corpus, item }) {
   const themes = detectedThemes(`${item?.title || ""}\n${item?.summary || ""}`);
   let best = null;
@@ -64,9 +51,9 @@ function matchLocally({ corpus, item }) {
     }
   }
   if (!best || bestScore < 1) {
-    return "SKIP\nReason: No corpus quote addresses this theme\n";
+    return "SKIP\nReason: No theme in this story is worth a post\n";
   }
-  return formatMatch(best, bestScore >= 2 ? "strong" : "borderline");
+  return "SKIP\nReason: A theme is in range, but this run has no model and will not publish a retired quotation.\n";
 }
 
 module.exports = { matchLocally, detectedThemes };

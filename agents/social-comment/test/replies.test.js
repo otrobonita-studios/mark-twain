@@ -10,19 +10,18 @@ const { runPipeline } = require("../lib/pipeline");
 const { postTweet } = require("../lib/x-post");
 
 const root = path.join(__dirname, "..");
-const corpus = loadCorpus(path.join(root, "references", "quote-corpus.json"));
+const corpus = loadCorpus(path.join(root, "references", "retired-quotes.json"));
 const blocklist = loadBlocklist(path.join(root, "references", "misattributions.md"));
 const skillText = fs.readFileSync(path.join(root, "SKILL.md"), "utf8");
 const death = corpus.find((entry) => entry.id === "death-report-exaggerated");
-const science = corpus.find((entry) => entry.id === "life-on-mississippi-science-conjecture");
 
-function block(quote) {
+const PLAIN = "The hour changed and the habit did not. A reader can follow the point without a phrase book.";
+
+function block(text = PLAIN) {
   return `MATCH
-Quote: "${quote}"
-Source: A book, 1897 — a note
 Why it fits: The irony lands without a lecture.
 Confidence: strong
-Suggested post: ${quote}
+Suggested post: ${text}
 `;
 }
 
@@ -74,7 +73,7 @@ async function run({ items, replies, policy, live = true, state = emptyState(), 
 test("a self-serve plan does not reply unless the author summoned us", async () => {
   const held = await run({
     items: [postItem("100")],
-    replies: [block(death.quote)],
+    replies: [block()],
     policy: { tier: "self-serve", mode: "reply" },
   });
   assert.equal(held.results[0].disposition, "review");
@@ -82,17 +81,17 @@ test("a self-serve plan does not reply unless the author summoned us", async () 
   assert.equal(held.posted.length, 0);
   assert.equal(held.state.reviews[0].url, "https://x.com/someone/status/100");
   assert.match(held.state.reviews[0].intentUrl, /^https:\/\/x\.com\/intent\/tweet\?in_reply_to=100&text=/);
-  assert.match(decodeURIComponent(held.state.reviews[0].intentUrl), new RegExp(death.quote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.match(decodeURIComponent(held.state.reviews[0].intentUrl), /The hour changed and the habit did not/);
   assert.equal(held.state.posts[0].held, true);
   assert.equal(held.state.posts[0].text.includes("@"), false);
 
   const summoned = await run({
     items: [postItem("101", { summoned: true })],
-    replies: [block(death.quote)],
+    replies: [block()],
     policy: { tier: "self-serve", mode: "reply" },
   });
   assert.equal(summoned.results[0].disposition, "posted");
-  assert.equal(summoned.posted[0].text, death.quote);
+  assert.equal(summoned.posted[0].text, PLAIN);
   assert.equal(summoned.posted[0].inReplyToTweetId, "101");
   assert.equal(summoned.posted[0].quoteTweetId, undefined);
   assert.equal(summoned.posted[0].text.includes("@sama"), false);
@@ -101,7 +100,7 @@ test("a self-serve plan does not reply unless the author summoned us", async () 
 test("quote-posts are not sent on a self-serve plan", async () => {
   const { results, posted } = await run({
     items: [postItem("102", { summoned: true })],
-    replies: [block(death.quote)],
+    replies: [block()],
     policy: { tier: "self-serve", mode: "quote" },
   });
   assert.equal(results[0].disposition, "review");
@@ -115,7 +114,7 @@ test("enterprise may reply, and the same conversation is not answered twice", as
       postItem("200", { conversationId: "thread-1" }),
       postItem("201", { conversationId: "thread-1" }),
     ],
-    replies: [block(science.quote)],
+    replies: [block()],
     policy: { tier: "enterprise", mode: "reply" },
   });
   assert.equal(results[0].disposition, "posted");
@@ -141,7 +140,7 @@ test("a protected post and a limited reply never reach the model", async () => {
 test("one Stockholm window that crosses UTC midnight still spends the cap once", async () => {
   const evening = await run({
     items: [postItem("400", { summoned: true })],
-    replies: [block(death.quote)],
+    replies: [block()],
     policy: { tier: "self-serve", mode: "reply" },
     now: new Date("2026-01-15T22:30:00.000Z"),
   });
@@ -149,7 +148,7 @@ test("one Stockholm window that crosses UTC midnight still spends the cap once",
 
   const afterMidnight = await run({
     items: [postItem("401", { summoned: true })],
-    replies: [block(science.quote)],
+    replies: [block()],
     policy: { tier: "self-serve", mode: "reply" },
     state: evening.state,
     now: new Date("2026-01-16T00:05:00.000Z"),
@@ -160,13 +159,13 @@ test("one Stockholm window that crosses UTC midnight still spends the cap once",
 
   const nextWindow = await run({
     items: [postItem("402", { summoned: true })],
-    replies: [block(science.quote)],
+    replies: [block("A new window gets a new sentence. The last one already left the house.")],
     policy: { tier: "self-serve", mode: "reply" },
     state: evening.state,
     now: new Date("2026-01-16T08:00:00.000Z"),
   });
   assert.equal(nextWindow.results[0].disposition, "posted");
-  assert.equal(nextWindow.posted[0].text, science.quote);
+  assert.match(nextWindow.posted[0].text, /A new window gets a new sentence/);
 });
 
 test("the write sent to X is a reply and does not name the account", async () => {

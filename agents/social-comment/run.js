@@ -46,7 +46,7 @@ minutes and reads RSS only.
   }
 
   const config = loadConfig(env, ROOT);
-  const corpus = loadCorpus(path.join(ROOT, "references", "quote-corpus.json"));
+  const corpus = loadCorpus(path.join(ROOT, "references", "retired-quotes.json"));
   const blocklist = loadBlocklist(path.join(ROOT, "references", "misattributions.md"));
   const skillText = fs.readFileSync(path.join(ROOT, "SKILL.md"), "utf8");
   const statePath = (env.SOCIAL_COMMENT_STATE_PATH || "").trim()
@@ -72,6 +72,10 @@ minutes and reads RSS only.
   } else if (scheduled) {
     config.source = "rss";
     config.maxPostsThisRun = 1;
+  }
+  if (!replies) {
+    const scan = Number(config.scanItems);
+    config.maxItems = Number.isInteger(scan) && scan > 0 ? scan : 40;
   }
 
   const replyPolicy = {
