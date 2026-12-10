@@ -46,7 +46,7 @@ minutes and reads RSS only.
   }
 
   const config = loadConfig(env, ROOT);
-  const corpus = loadCorpus(path.join(ROOT, "references", "retired-quotes.json"));
+  const corpus = loadCorpus(path.join(ROOT, "references", "quote-corpus.json"));
   const blocklist = loadBlocklist(path.join(ROOT, "references", "misattributions.md"));
   const skillText = fs.readFileSync(path.join(ROOT, "SKILL.md"), "utf8");
   const statePath = (env.SOCIAL_COMMENT_STATE_PATH || "").trim()

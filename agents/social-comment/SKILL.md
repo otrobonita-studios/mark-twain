@@ -23,7 +23,7 @@ It powers a public account that posts *as* Mark Twain. The single most important
 
 These are not stylistic preferences. They are the reason the skill exists.
 
-1. **Write the post. Do not quote the books.** The public text is new prose in the voice of `references/quote-corpus.json`. It is not a line from the nineteenth century, and it must not be presented as one. The old quotations live in `references/retired-quotes.json`. Never paste one. Never paste a blocklisted fake.
+1. **Modernize the viewpoint. Do not paste the sentence.** `references/quote-corpus.json` holds real lines. Each one is a point of view. For this story, choose the line whose point bears on it, then write that point in contemporary English about today's subject. The old sentence is not the post. Never paste it, and never paste a blocklisted fake.
 
 2. **When it would be a stretch, skip.** A skipped story costs nothing. The runner will read the next story. SKIP when the only joke is a reach, when the item is a bare announcement, or when you cannot say the point in plain English. Do not force a post.
 
@@ -49,9 +49,10 @@ For a match:
 
 ```
 MATCH
-Why it fits: <one sentence on why this post lands on the input>
+Viewpoint: <id from quote-corpus.json>
+Why it fits: <one sentence on why this point bears on today's subject>
 Confidence: <strong | borderline>
-Suggested post: <the public text, in the approved voice. Not a quotation.>
+Suggested post: <the viewpoint, modernized, said about this story. Not the old sentence.>
 ```
 
 For no match:
@@ -65,7 +66,7 @@ If you return a `borderline` confidence match, treat it as a recommendation to H
 
 ### Posting note
 
-Suggested post is the only text a reader sees. Write it like the examples: contemporary English, short paragraphs, dry, specific. Never name a living individual. No hashtags. No @mentions. Do not wrap the post in quotation marks or attribute it to a book.
+Suggested post is the only text a reader sees. It is the chosen viewpoint, said about this story, in the English of the examples: short paragraphs, dry, specific, readable on the first pass. Never name a living individual. No hashtags. No @mentions. Do not paste the corpus sentence and do not attribute the new sentences to an old book.
 
 ## Why "skip" is the default disposition
 

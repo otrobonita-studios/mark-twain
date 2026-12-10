@@ -105,9 +105,10 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
     return { disposition: "skip", reason: "Matcher output was not a MATCH" };
   }
 
-  const suggested = stripWrappingQuotes(parsed.suggestedPost || parsed.quote || "");
-  const entry = {
-    id: "voice",
+  const suggested = stripWrappingQuotes(parsed.suggestedPost || "");
+  const viewpoint = (corpus || []).find((entry) => entry.id === String(parsed.viewpoint || "").trim());
+  const entry = viewpoint || {
+    id: null,
     work: "@TwainMkII",
     year: 2026,
     source_note: "written for this story",
@@ -123,8 +124,8 @@ function evaluateMatch(parsed, { corpus, blocklist, item, limits }) {
   const voice = judgeVoice(suggested, corpus);
   const base = {
     entry,
-    quote: suggested,
-    quoteId: null,
+    quote: viewpoint ? viewpoint.quote : suggested,
+    quoteId: viewpoint ? viewpoint.id : null,
     why: parsed.why || "",
     confidence: parsed.confidence,
     source: formatSource(entry),

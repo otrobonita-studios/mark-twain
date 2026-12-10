@@ -66,6 +66,7 @@ function parseMatcherOutput(text) {
   return {
     type: "match",
     quote: unwrapQuote(quoteLine),
+    viewpoint: field(block, "Viewpoint"),
     source: field(block, "Source"),
     why: field(block, "Why it fits"),
     confidence,

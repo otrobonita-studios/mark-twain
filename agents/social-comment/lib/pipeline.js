@@ -4,7 +4,6 @@ const { buildPrompt } = require("./prompt");
 const { parseMatcherOutput } = require("./parse");
 const { evaluateMatch } = require("./guard");
 const {
-  quoteAlreadyPosted,
   textAlreadyPosted,
   storyAlreadySettled,
 } = require("./state");
@@ -193,7 +192,7 @@ async function runPipeline({
       continue;
     }
 
-    if ((verdict.quoteId && quoteAlreadyPosted(state, verdict.quoteId)) || textAlreadyPosted(state, verdict.postText)) {
+    if (textAlreadyPosted(state, verdict.postText)) {
       remember(state, item.id, "deduped_quote", at);
       results.push({
         disposition: "deduped_quote",

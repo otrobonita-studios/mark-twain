@@ -283,7 +283,7 @@ test("the prompt handed to the model is the skill plus the corpus", () => {
     blocklist,
     item: story("p1", "School boards invent a new requirement"),
   });
-  assert.match(prompt.system, /Write the post/);
+  assert.match(prompt.system, /Modernize the viewpoint/);
   assert.match(prompt.system, /When it would be a stretch, skip/);
   assert.match(prompt.system, /Never touch the blocklist/);
   assert.match(prompt.user, /School boards invent a new requirement/);
