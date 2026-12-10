@@ -1,6 +1,6 @@
 # Editorial rule
 
-Saved as given. This is the rule for the series.
+Saved as given. This is the rule for the series. The observations are collected in `still-human.json`.
 
 ## The news & the truth
 
