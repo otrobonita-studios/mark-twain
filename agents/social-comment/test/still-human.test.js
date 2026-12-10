@@ -20,4 +20,15 @@ test("Still Human is one numbered collection with no missing ids", () => {
     assert.ok(item.quote.trim());
   }
   assert.ok(data.editorial.rules.length >= 6);
+
+  const rotation = new Set(ids);
+  const specials = new Set((data.calendar_quotes || []).map((item) => item.id));
+  assert.equal(specials.size, (data.calendar_quotes || []).length);
+  for (const id of specials) assert.equal(rotation.has(id), false);
+  assert.ok(data.calendar.length >= 40);
+  for (const row of data.calendar) {
+    assert.ok(row.occasion);
+    assert.ok(row.angle);
+    assert.ok(rotation.has(row.quoteId) || specials.has(row.quoteId), row.occasion);
+  }
 });
