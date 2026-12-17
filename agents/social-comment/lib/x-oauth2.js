@@ -2,7 +2,7 @@
 
 const crypto = require("crypto");
 
-const SCOPES = ["tweet.read", "tweet.write", "users.read", "follows.read", "offline.access"];
+const SCOPES = ["tweet.read", "tweet.write", "users.read", "follows.read", "media.write", "offline.access"];
 const AUTHORIZE_URL = "https://x.com/i/oauth2/authorize";
 const TOKEN_URL = "https://api.x.com/2/oauth2/token";
 const DEFAULT_REDIRECT = "https://mark.otrobonita.com/x-callback";

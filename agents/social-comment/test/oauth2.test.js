@@ -40,6 +40,7 @@ test("the authorize URL asks only for the needed scopes and uses PKCE", () => {
     "tweet.write",
     "users.read",
     "follows.read",
+    "media.write",
     "offline.access",
   ]);
   const again = crypto.createHash("sha256").update(pkce.verifier).digest("base64url");
