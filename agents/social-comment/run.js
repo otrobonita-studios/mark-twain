@@ -8,7 +8,7 @@ const { loadConfig, liveEnabled } = require("./lib/config");
 const { loadState, saveState } = require("./lib/state");
 const { fetchItems } = require("./lib/sources");
 const { completeText, selectLlm } = require("./lib/llm");
-const { postTweet } = require("./lib/x-post");
+const { postTweet, uploadTweetImage } = require("./lib/x-post");
 const { acquireXUser } = require("./lib/x-oauth2");
 const { publishStateFile } = require("./lib/publish-state");
 const { openReviewIssue } = require("./lib/issues");
@@ -106,8 +106,16 @@ one Still Human observation for the date, then stops.
       repeat: pick.repeat,
       words,
     }));
-    if (pick.repeat) {
-      console.log(JSON.stringify({ event: "observation", proceed: false, reason: "already chosen for this Stockholm date" }));
+    if (!pick.post) {
+      console.log(JSON.stringify({
+        event: "observation",
+        proceed: false,
+        reason: pick.repeat ? "already chosen for this Stockholm date" : pick.reason,
+      }));
+      if (live && !pick.repeat) {
+        state.stillHuman = pick.next;
+        saveState(statePath, state);
+      }
       return 0;
     }
     if (!live) {
@@ -125,10 +133,27 @@ one Still Human observation for the date, then stops.
         publishStateFile(ROOT);
       },
     }) : null;
+    let mediaIds;
+    if (pick.image && session && session.accessToken) {
+      const imagePath = path.resolve(ROOT, pick.image);
+      if (!fs.existsSync(imagePath)) {
+        console.log(JSON.stringify({ event: "image", attached: false, reason: "file missing" }));
+      } else {
+        try {
+          mediaIds = [await uploadTweetImage(imagePath, {
+            accessToken: session.accessToken,
+            fetchImpl: globalThis.fetch,
+          })];
+        } catch (err) {
+          console.log(JSON.stringify({ event: "image", attached: false, reason: err.message }));
+        }
+      }
+    }
     const posted = await postTweet(pick.text, {
       env,
       fetchImpl: globalThis.fetch,
       accessToken: session ? session.accessToken : undefined,
+      mediaIds,
     });
     state.stillHuman = pick.next;
     state.posts.push({

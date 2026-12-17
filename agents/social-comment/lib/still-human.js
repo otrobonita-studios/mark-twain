@@ -43,8 +43,76 @@ function findQuote(collection, id) {
     || null;
 }
 
+const POSTS_PER_WEEK = 4;
+
 function blankCursor() {
-  return { index: 0, lastDate: null, lastId: null };
+  return { index: 0, lastDate: null, lastId: null, weekId: null, ordinaryDates: [] };
+}
+
+function civilDate(year, month, day) {
+  return {
+    year,
+    month,
+    day,
+    id: `${year}-${pad(month)}-${pad(day)}`,
+  };
+}
+
+function addCivilDays(date, delta) {
+  const utc = new Date(Date.UTC(date.year, date.month - 1, date.day));
+  utc.setUTCDate(utc.getUTCDate() + delta);
+  return civilDate(utc.getUTCFullYear(), utc.getUTCMonth() + 1, utc.getUTCDate());
+}
+
+function mondayOf(date) {
+  const utc = new Date(Date.UTC(date.year, date.month - 1, date.day));
+  const weekday = utc.getUTCDay();
+  const back = weekday === 0 ? 6 : weekday - 1;
+  return addCivilDays(date, -back);
+}
+
+function weekDays(monday) {
+  return [0, 1, 2, 3, 4, 5, 6].map((offset) => addCivilDays(monday, offset));
+}
+
+function isSpecial(collection, date) {
+  return rowsFor(collection, date).length > 0;
+}
+
+function shuffle(list, random) {
+  const copy = list.slice();
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    const swap = copy[i];
+    copy[i] = copy[j];
+    copy[j] = swap;
+  }
+  return copy;
+}
+
+function planWeek(collection, state, date, random) {
+  const monday = mondayOf(date);
+  const sunday = addCivilDays(monday, 6);
+  const prior = state?.stillHuman || blankCursor();
+  if (prior.weekId === monday.id && Array.isArray(prior.ordinaryDates)) {
+    return { weekId: prior.weekId, ordinaryDates: prior.ordinaryDates.slice() };
+  }
+  const days = weekDays(monday);
+  const specialIds = new Set(days.filter((day) => isSpecial(collection, day)).map((day) => day.id));
+  const postedOrdinary = (state?.posts || []).filter((post) => (
+    !post.dryRun
+    && !post.held
+    && post.slotId
+    && post.slotId >= monday.id
+    && post.slotId <= sunday.id
+    && !specialIds.has(post.slotId)
+  )).length;
+  const room = Math.max(0, POSTS_PER_WEEK - specialIds.size - postedOrdinary);
+  const ahead = days
+    .filter((day) => day.id >= date.id && !specialIds.has(day.id))
+    .map((day) => day.id);
+  const ordinaryDates = shuffle(ahead, random).slice(0, Math.min(room, ahead.length));
+  return { weekId: monday.id, ordinaryDates };
 }
 
 /**
@@ -52,14 +120,22 @@ function blankCursor() {
  * A listed occasion wins and does not advance the rotation.
  * The returned `next` cursor is applied by the caller only after a live post.
  */
-function chooseObservation(collection, state, now) {
+function chooseObservation(collection, state, now, random = Math.random) {
   const date = stockholmDate(now);
   const prior = state?.stillHuman || blankCursor();
-  const next = { index: prior.index || 0, lastDate: prior.lastDate || null, lastId: prior.lastId ?? null };
+  const week = planWeek(collection, state, date, random);
+  const next = {
+    index: prior.index || 0,
+    lastDate: prior.lastDate || null,
+    lastId: prior.lastId ?? null,
+    weekId: week.weekId,
+    ordinaryDates: week.ordinaryDates,
+  };
 
-  if (prior.lastDate === date.id && prior.lastId != null) {
-    const quote = findQuote(collection, prior.lastId);
+  if (prior.lastDate === date.id) {
+    const quote = prior.lastId == null ? null : findQuote(collection, prior.lastId);
     return {
+      post: false,
       repeat: true,
       date: date.id,
       id: prior.lastId,
@@ -68,6 +144,7 @@ function chooseObservation(collection, state, now) {
       occasion: null,
       also: [],
       special: false,
+      image: null,
       next,
     };
   }
@@ -82,6 +159,7 @@ function chooseObservation(collection, state, now) {
     next.lastDate = date.id;
     next.lastId = quote.id;
     return {
+      post: true,
       repeat: false,
       date: date.id,
       id: quote.id,
@@ -90,6 +168,26 @@ function chooseObservation(collection, state, now) {
       occasion: row.occasion,
       also: rows.slice(1).map((item) => item.occasion),
       special: true,
+      image: row.image || null,
+      next,
+    };
+  }
+
+  if (!week.ordinaryDates.includes(date.id)) {
+    next.lastDate = date.id;
+    next.lastId = null;
+    return {
+      post: false,
+      repeat: false,
+      date: date.id,
+      id: null,
+      title: "",
+      text: "",
+      occasion: null,
+      also: [],
+      special: false,
+      image: null,
+      reason: "not one of this week's posting days",
       next,
     };
   }
@@ -101,6 +199,7 @@ function chooseObservation(collection, state, now) {
   next.lastDate = date.id;
   next.lastId = quote.id;
   return {
+    post: true,
     repeat: false,
     date: date.id,
     id: quote.id,
@@ -109,11 +208,13 @@ function chooseObservation(collection, state, now) {
     occasion: null,
     also: [],
     special: false,
+    image: null,
     next,
   };
 }
 
 module.exports = {
+  POSTS_PER_WEEK,
   loadCollection,
   stockholmDate,
   chooseObservation,

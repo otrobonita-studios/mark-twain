@@ -30,12 +30,42 @@ test("a movable date uses the year entry", () => {
 });
 
 test("an ordinary day takes the next observation and the next day continues", () => {
-  const first = chooseObservation(collection, {}, at("2027-01-02T10:00:00.000Z"));
+  const state = { stillHuman: { index: 0, weekId: "2026-12-28", ordinaryDates: ["2027-01-02", "2027-01-03"] } };
+  const first = chooseObservation(collection, state, at("2027-01-02T10:00:00.000Z"));
+  assert.equal(first.post, true);
   assert.equal(first.special, false);
   assert.equal(first.next.index, 1);
   const second = chooseObservation(collection, { stillHuman: first.next }, at("2027-01-03T10:00:00.000Z"));
-  assert.equal(second.id === first.id, false);
+  assert.equal(second.post, true);
+  assert.notEqual(second.id, first.id);
   assert.equal(second.next.index, 2);
+});
+
+test("a day that was not drawn is skipped, and a special day still posts", () => {
+  const state = { stillHuman: { index: 4, weekId: "2026-12-28", ordinaryDates: ["2027-01-03"] } };
+  const skipped = chooseObservation(collection, state, at("2027-01-02T10:00:00.000Z"));
+  assert.equal(skipped.post, false);
+  assert.equal(skipped.next.index, 4);
+  const special = chooseObservation(collection, { stillHuman: skipped.next }, at("2027-01-01T10:00:00.000Z"));
+  assert.equal(special.post, true);
+  assert.equal(special.id, 360);
+  assert.equal(special.next.index, 4);
+});
+
+test("four specials in a week leave no ordinary day", () => {
+  const tiny = {
+    quotes: [
+      { id: 1, title: "One", quote: "One plain sentence is enough for this observation today." },
+    ],
+    calendar: [4, 5, 6, 7].map((day) => ({
+      month: 1, day, occasion: `Day ${day}`, moves: false, quoteId: 1,
+    })),
+    calendar_quotes: [],
+  };
+  const pick = chooseObservation(tiny, {}, at("2027-01-08T10:00:00.000Z"), () => 0);
+  assert.equal(pick.post, false);
+  assert.equal(pick.next.index, 0);
+  assert.deepEqual(pick.next.ordinaryDates, []);
 });
 
 test("the same Stockholm date does not advance a second time", () => {
