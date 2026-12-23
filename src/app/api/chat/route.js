@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
 import { getEmbedding } from '../../../lib/embeddings';
+import { completeChatWithEmptyRetry } from '../../../lib/chat-completion.mjs';
 
 
 // Helper to convert corpus filename to read-page slug
@@ -212,26 +213,15 @@ Stay in character at all times.${styleInstruction}${toneInstruction}${simplifyIn
       { role: "user", content: userPrompt },
     ];
 
-    const dsRes = await fetch(chatUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${deepseekApiKey}`,
-      },
-      body: JSON.stringify({
+    textResponse = await completeChatWithEmptyRetry({
+      url: chatUrl,
+      apiKey: deepseekApiKey,
+      body: {
         model: deepseekModel,
         messages: deepseekMessages,
         max_tokens: 1024,
-      }),
+      },
     });
-
-    if (!dsRes.ok) {
-      const errText = await dsRes.text();
-      throw new Error(`DeepSeek API error: ${dsRes.status} - ${errText}`);
-    }
-
-    const dsData = await dsRes.json();
-    textResponse = dsData.choices?.[0]?.message?.content || "";
 
     if (!simplify && textResponse) {
       try {
