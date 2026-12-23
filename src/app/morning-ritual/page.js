@@ -18,7 +18,7 @@ export default function MorningRitual() {
     { id: 'weather', label: 'Executing Weather Agent (Open-Meteo API)...', icon: Sun },
     { id: 'news', label: 'Querying News Agent (Twain Corpus RAG index)...', icon: Newspaper },
     { id: 'quotes', label: 'Fetching quote from Verified Quote Collector...', icon: Quote },
-    { id: 'synthesize', label: 'Invoking Gemini: Twain is drafting your morning brief...', icon: Loader2 }
+    { id: 'synthesize', label: 'Drafting your morning brief with Twain...', icon: Loader2 }
   ];
 
   // Simulate orchestrator steps for visual feedback
@@ -59,7 +59,7 @@ export default function MorningRitual() {
     } catch (err) {
       setBriefing(`Confound it! The connection faltered: ${err.message}`);
     } finally {
-      // Keep loading spinner until Gemini returns, then finish step
+      // Keep loading spinner until the briefing returns, then finish step
       setCurrentStep(steps.length);
       setLoading(false);
     }

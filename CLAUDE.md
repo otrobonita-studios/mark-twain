@@ -19,10 +19,8 @@ neutral or corporate voice.
 - **Retrieval:** Qdrant (`QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION`; production alias `twain_production`).
   Embeddings via DeepInfra `BAAI/bge-m3`, falling back to Hugging Face.
 - **Generation:** DeepSeek (`DEEPSEEK_API_KEY`, a team Shared Environment Variable in Vercel).
-  Do not add Gemini or Google Generative AI for `/api/chat` or `/api/research` — see `AGENTS.md`.
-  One exception already exists: `src/app/api/agents/agent-twain/route.js` imports `@google/genai`
-  and requires `GEMINI_API_KEY`. It predates this rule and is **not** on the mesh path. Do not
-  extend it, and do not add Gemini anywhere else.
+  Do not add Gemini or Google Generative AI anywhere — see `AGENTS.md`. Morning Ritual
+  (`/api/agents/agent-twain`) uses the same `llm-router` `completeText` path as the proxy.
 - **Local generation:** `src/lib/llm-router.js` routes between two providers, not one.
   `LLM_PROVIDER` (`deepseek` | `lmstudio`) wins when set; otherwise Vercel implies DeepSeek and
   everything else falls back to **LM Studio** at `LM_STUDIO_BASE_URL` (default

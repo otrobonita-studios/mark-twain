@@ -13,7 +13,16 @@ const DEFAULT_DEEPSEEK_MODEL = "deepseek-v4-flash";
 const DEFAULT_LM_STUDIO_URL = "http://127.0.0.1:1234/v1";
 
 function lmStudioBase() {
-  return (process.env.LM_STUDIO_BASE_URL || DEFAULT_LM_STUDIO_URL).replace(/\/$/, "");
+  // Chat route uses LLM_BASE_URL for local LM Studio; keep both names working.
+  return (
+    process.env.LM_STUDIO_BASE_URL ||
+    process.env.LLM_BASE_URL ||
+    DEFAULT_LM_STUDIO_URL
+  ).replace(/\/$/, "");
+}
+
+function deepseekApiKey() {
+  return (process.env.DEEPSEEK_API_KEY || process.env.LLM_API_KEY || "").trim();
 }
 
 async function lmStudioReachable() {
@@ -44,7 +53,7 @@ export async function resolveProviderAsync() {
     return "deepseek";
   }
   if (await lmStudioReachable()) return "lmstudio";
-  if ((process.env.DEEPSEEK_API_KEY || "").trim()) return "deepseek";
+  if (deepseekApiKey()) return "deepseek";
   return "lmstudio";
 }
 
@@ -228,9 +237,11 @@ export async function completeText({ contents, config, maxTokens = 4096 }) {
   const messages = geminiContentsToOpenAIMessages(contents, config);
 
   if (provider === "deepseek") {
-    const apiKey = (process.env.DEEPSEEK_API_KEY || "").trim();
+    const apiKey = deepseekApiKey();
     if (!apiKey) {
-      throw new Error("DEEPSEEK_API_KEY required on Vercel (and when LLM_PROVIDER=deepseek)");
+      throw new Error(
+        "DEEPSEEK_API_KEY (or LLM_API_KEY) required on Vercel / when LLM_PROVIDER=deepseek"
+      );
     }
     const model =
       (process.env.DEEPSEEK_MODEL || process.env.DEEPSEEK_MODEL_VERSION || "").trim() ||

@@ -23,7 +23,7 @@ and the router does not call them:
 
 | Route | Purpose | Notes |
 |---|---|---|
-| `POST /api/agents/agent-twain` | in-app agent | Uses **Gemini** (`GEMINI_API_KEY`, `GEMINI_MODEL`). Predates the no-Gemini rule below; off the mesh path. |
+| `POST /api/agents/agent-twain` | in-app agent | Morning Ritual briefing via `completeText` in `llm-router` (DeepSeek / LM Studio). Off the mesh path. |
 | `POST /api/agents/quote-collector` | quote list | `get` serves a static list; `collect` returns 501 since the Firestore store was removed. |
 
 Router: `rag-mesh-router` → `https://router.otrobonita.com`.  
@@ -45,7 +45,7 @@ curl -s -X POST https://mark.otrobonita.com/api/chat \
 | LLM answers | **DeepSeek** — `DEEPSEEK_API_KEY` (team shared env on Vercel) |
 | LLM (local dev) | **LM Studio** via `src/lib/llm-router.js` — `LLM_PROVIDER`, `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL` |
 | Vision | **Anthropic** — `ANTHROPIC_API_KEY`; the one sanctioned non-DeepSeek path (Rule 6.6) |
-| Agent route LLM | **Gemini** — `GEMINI_API_KEY`, used only by `/api/agents/agent-twain` |
+| Agent route LLM | Same as chat — `llm-router` / DeepSeek (`DEEPSEEK_API_KEY` or local `LLM_*`) |
 | Optional API gate | `RESEARCH_API_KEY` / mesh `MARK_TWAIN_API_KEY` |
 | DNS | Cloudflare → Vercel; not Squarespace hosting |
 
@@ -65,8 +65,8 @@ curl -s -X POST https://mark.otrobonita.com/api/chat \
 
 **Don’t**
 - Put the Twain corpus into ragofrags or the mesh host
-- Add Google Generative AI to `/api/chat`, `/api/research` or the proxy. `GEMINI_API_KEY` already
-  exists for `/api/agents/agent-twain` only; do not extend it beyond that route for answers
+- Add Google Generative AI / Gemini anywhere (chat, research, proxy, agents). Generation is DeepSeek
+  (or LM Studio locally); vision is Anthropic only (Rule 6.6)
 - Treat this `AGENTS.md` as generic Next.js tips only — mesh contracts matter
 
 ## Related docs

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { GoogleGenAI } from '@google/genai';
 import path from 'path';
 import fs from 'fs';
+import { completeText } from '../../../../lib/llm-router';
 
 const metadata = {
   okf_version: "0.1.0",
@@ -152,15 +152,7 @@ export async function POST(request) {
       console.warn("Local quote api call failed, using default quote collection.", err);
     }
 
-    // --- 3. Synthesize Morning Briefing with Gemini ---
-    const geminiApiKey = (process.env.GEMINI_API_KEY || "").trim();
-    if (!geminiApiKey) {
-      return NextResponse.json({ error: "GEMINI_API_KEY is not configured" }, { status: 500 });
-    }
-
-    const ai = new GoogleGenAI({ apiKey: geminiApiKey });
-    const modelName = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-
+    // --- 3. Synthesize Morning Briefing via llm-router (DeepSeek / LM Studio) ---
     const prompt = `
 You are Mark Twain, now 190 years old, living in the year 2026.
 You are giving a morning briefing to a modern visitor.
@@ -183,12 +175,7 @@ Write a short, characterful morning briefing in your authentic, dry, deadpan, an
 Do not include any preambles or post-scripts. Speak directly to the visitor in character.
 `;
 
-    const response = await ai.models.generateContent({
-      model: modelName,
-      contents: prompt
-    });
-
-    const briefingText = response.text.trim();
+    const briefingText = (await completeText({ contents: prompt, maxTokens: 1024 })).trim();
 
     return NextResponse.json({
       success: true,
