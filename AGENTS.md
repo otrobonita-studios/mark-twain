@@ -75,3 +75,10 @@ curl -s -X POST https://mark.otrobonita.com/api/chat \
 - `ARCHITECTURE.md` — product/architecture
 - `rag-mesh-router/catalog.yaml` — mesh registration
 - `rag-mesh-router/AGENTS.md` — router rules
+
+## Attribution in commits and pull requests
+
+- Do not name an AI tool or agent as a contributor: no `Co-Authored-By:` line for one, and no
+  "Generated with ..." line, in a commit message or a pull request description. The person who
+  commits is responsible for the change. Do not strip another tool's own attribution from commits
+  you did not write.
