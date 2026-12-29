@@ -10,8 +10,9 @@
 
 DESIGN NOTES — the parts that matter more than the code
 -------------------------------------------------------
-* The judge is Claude Opus 5; the system under test is DeepSeek. Different model
-  families, so self-preference bias cannot inflate the score. A model grading
+* KNOWN LIMITATION: the judge is Claude Opus 5 and the system under test now
+  generates on Claude too. Same model family, so self-preference bias can inflate
+  the score; use a judge from another family for results that matter. A model grading
   its own family's output is the most common way an eval flatters itself.
 
 * Four verdicts, not a 1-10 scale. Models do not calibrate fine-grained scales;

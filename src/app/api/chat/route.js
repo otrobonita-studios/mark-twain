@@ -2,8 +2,60 @@ import { NextResponse } from 'next/server';
 import path from 'path';
 import fs from 'fs';
 import { getEmbedding } from '../../../lib/embeddings';
-import { completeChatWithEmptyRetry } from '../../../lib/chat-completion.mjs';
+import { completeChatWithEmptyRetry, withEmptyRetry } from '../../../lib/chat-completion.mjs';
+import { anthropicChat, anthropicModel } from '../../../lib/llm-router';
 
+
+/**
+ * Chat backend. Anthropic unless local development asks for something else:
+ * LLM_BASE_URL (LM Studio) or an explicit LLM_PROVIDER=deepseek.
+ * Returns null when the chosen backend has no key.
+ */
+function chatBackend() {
+  const customBase = (process.env.LLM_BASE_URL || "").replace(/\/$/, "");
+  const useDeepSeek = (process.env.LLM_PROVIDER || "").trim().toLowerCase() === "deepseek";
+
+  if (!customBase && !useDeepSeek) {
+    if (!(process.env.ANTHROPIC_API_KEY || "").trim()) return null;
+    return {
+      model: anthropicModel(),
+      complete: ({ system, messages }) =>
+        withEmptyRetry(() => anthropicChat({ system, messages, maxTokens: 1024 })),
+    };
+  }
+
+  const apiKey = (process.env.LLM_API_KEY || process.env.DEEPSEEK_API_KEY || "").trim();
+  if (!apiKey) return null;
+
+  const rawModel = process.env.LLM_MODEL
+    || process.env.DEEPSEEK_MODEL
+    || process.env.DEEPSEEK_MODEL_VERSION
+    || "deepseek-v4-flash";
+  // Sanitise legacy DeepSeek model aliases that were renamed.
+  const isLegacyAlias = !process.env.LLM_MODEL && (
+    rawModel === "deepseek-chat" ||
+    rawModel === "deepseek-reasoner" ||
+    rawModel.startsWith("DeepSeek-") ||
+    rawModel.includes("/")
+  );
+  const model = isLegacyAlias ? "deepseek-v4-flash" : rawModel;
+  const url = `${customBase || "https://api.deepseek.com"}/v1/chat/completions`
+    .replace("https://api.deepseek.com/v1", "https://api.deepseek.com"); // DeepSeek path has no /v1
+
+  return {
+    model,
+    complete: ({ system, messages }) =>
+      completeChatWithEmptyRetry({
+        url,
+        apiKey,
+        body: {
+          model,
+          messages: [...(system ? [{ role: "system", content: system }] : []), ...messages],
+          max_tokens: 1024,
+        },
+      }),
+  };
+}
 
 // Helper to convert corpus filename to read-page slug
 function filenameToReadSlug(filename) {
@@ -66,15 +118,10 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Message is required and must be a string' }, { status: 400, headers: corsHeaders });
     }
 
-    // LLM backend: prefer explicit LLM_BASE_URL + LLM_API_KEY (local dev / LM Studio),
-    // fall back to DeepSeek (production Vercel). This lets .env.local point at LM Studio
-    // without touching the Vercel team Shared Environment Variable.
-    const llmBaseUrl = (process.env.LLM_BASE_URL || "").replace(/\/$/, "")
-      || "https://api.deepseek.com";
-    const deepseekApiKey = (process.env.LLM_API_KEY || process.env.DEEPSEEK_API_KEY || "").trim();
-    if (!deepseekApiKey) {
+    const llm = chatBackend();
+    if (!llm) {
       return NextResponse.json(
-        { error: 'No LLM key configured. Set LLM_API_KEY in .env.local (local) or DEEPSEEK_API_KEY on Vercel (production).' },
+        { error: 'No LLM key configured. Set ANTHROPIC_API_KEY (Vercel, or .env.local), or LLM_BASE_URL and LLM_API_KEY for LM Studio.' },
         { status: 500, headers: corsHeaders }
       );
     }
@@ -188,62 +235,25 @@ Stay in character at all times.${styleInstruction}${toneInstruction}${simplifyIn
     let textResponse = "";
     let translation = "";
 
-    // Model name: LLM_MODEL wins (LM Studio passes this to load the right model),
-    // then legacy DEEPSEEK_MODEL vars, then default to deepseek-v4-flash for production.
-    const deepseekModelRaw = process.env.LLM_MODEL
-      || process.env.DEEPSEEK_MODEL
-      || process.env.DEEPSEEK_MODEL_VERSION
-      || "deepseek-v4-flash";
-    // Sanitise legacy DeepSeek model aliases that were renamed.
-    const deepseekModel =
-      !process.env.LLM_MODEL && (
-        deepseekModelRaw === "deepseek-chat" ||
-        deepseekModelRaw === "deepseek-reasoner" ||
-        deepseekModelRaw.startsWith("DeepSeek-") ||
-        deepseekModelRaw.includes("/")
-      ) ? "deepseek-v4-flash" : deepseekModelRaw;
-    const chatUrl = `${llmBaseUrl}/v1/chat/completions`
-      .replace("https://api.deepseek.com/v1", "https://api.deepseek.com"); // DeepSeek path has no /v1
-    const deepseekMessages = [
-      { role: "system", content: systemInstruction },
-      ...historyToUse.map((item) => ({
-        role: item.role === "user" ? "user" : "assistant",
-        content: item.content || "",
-      })),
-      { role: "user", content: userPrompt },
-    ];
-
-    textResponse = await completeChatWithEmptyRetry({
-      url: chatUrl,
-      apiKey: deepseekApiKey,
-      body: {
-        model: deepseekModel,
-        messages: deepseekMessages,
-        max_tokens: 1024,
-      },
+    textResponse = await llm.complete({
+      system: systemInstruction,
+      messages: [
+        ...historyToUse.map((item) => ({
+          role: item.role === "user" ? "user" : "assistant",
+          content: item.content || "",
+        })),
+        { role: "user", content: userPrompt },
+      ],
     });
 
     if (!simplify && textResponse) {
       try {
-        const transRes = await fetch(chatUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${deepseekApiKey}`,
-          },
-          body: JSON.stringify({
-            model: deepseekModel,
-            messages: [{
-              role: "user",
-              content: `Translate the following 19th-century vintage text into clear, direct, and simplified modern English for international non-native English speakers. Keep the meaning and general sentiment identical, but remove all archaic slang, idioms, or outdated syntax:\n\n"${textResponse}"`,
-            }],
-            max_tokens: 1024,
-          }),
+        translation = await llm.complete({
+          messages: [{
+            role: "user",
+            content: `Translate the following 19th-century vintage text into clear, direct, and simplified modern English for international non-native English speakers. Keep the meaning and general sentiment identical, but remove all archaic slang, idioms, or outdated syntax. Reply with the rewritten text only:\n\n"${textResponse}"`,
+          }],
         });
-        if (transRes.ok) {
-          const transData = await transRes.json();
-          translation = transData.choices?.[0]?.message?.content || "";
-        }
       } catch (transErr) {
         console.error("Translation generation failed:", transErr);
       }
@@ -256,7 +266,7 @@ Stay in character at all times.${styleInstruction}${toneInstruction}${simplifyIn
       // Evaluators and judges must score `response`, never `translation`.
       translation: translation,
       retrieval: { ok: retrievalOk, count: sources.length },
-      model: deepseekModel
+      model: llm.model
     }, { headers: corsHeaders });
 
   } catch (error) {

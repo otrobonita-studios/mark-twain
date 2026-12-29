@@ -23,7 +23,7 @@ and the router does not call them:
 
 | Route | Purpose | Notes |
 |---|---|---|
-| `POST /api/agents/agent-twain` | in-app agent | Morning Ritual briefing via `completeText` in `llm-router` (DeepSeek / LM Studio). Off the mesh path. |
+| `POST /api/agents/agent-twain` | in-app agent | Morning Ritual briefing via `completeText` in `llm-router` (Anthropic / LM Studio). Off the mesh path. |
 | `POST /api/agents/quote-collector` | quote list | `get` serves a static list; `collect` returns 501 since the Firestore store was removed. |
 
 Router: `rag-mesh-router` → `https://router.otrobonita.com`.  
@@ -42,10 +42,10 @@ curl -s -X POST https://mark.otrobonita.com/api/chat \
 | App | Next.js on **Vercel** |
 | Vectors | **Qdrant** — `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION`; production alias `twain_production` |
 | Embeddings | `src/lib/embeddings` (see code; no ad-hoc provider swaps) |
-| LLM answers | **DeepSeek** — `DEEPSEEK_API_KEY` (team shared env on Vercel) |
+| LLM answers | **Anthropic** — `ANTHROPIC_API_KEY` (team shared env on Vercel), default `claude-haiku-4-5`; override with `ANTHROPIC_MODEL_NAME` or `ANTHROPIC_MODEL` |
 | LLM (local dev) | **LM Studio** via `src/lib/llm-router.js` — `LLM_PROVIDER`, `LM_STUDIO_BASE_URL`, `LM_STUDIO_MODEL` |
-| Vision | **Anthropic** — `ANTHROPIC_API_KEY`; the one sanctioned non-DeepSeek path (Rule 6.6) |
-| Agent route LLM | Same as chat — `llm-router` / DeepSeek (`DEEPSEEK_API_KEY` or local `LLM_*`) |
+| Vision | **Anthropic** — same key and model setting as text |
+| Agent route LLM | Same as `/api/proxy` — `llm-router` (Anthropic, or local LM Studio) |
 | Optional API gate | `RESEARCH_API_KEY` / mesh `MARK_TWAIN_API_KEY` |
 | DNS | Cloudflare → Vercel; not Squarespace hosting |
 
@@ -60,13 +60,13 @@ curl -s -X POST https://mark.otrobonita.com/api/chat \
 
 **Do**
 - Keep chat + research contracts stable for the mesh catalog
-- Prefer DeepSeek for generation (playbook)
+- Use Anthropic for generation. DeepSeek runs only when `LLM_PROVIDER=deepseek` is set
 - Document env in Vercel when adding keys
 
 **Don’t**
 - Put the Twain corpus into ragofrags or the mesh host
-- Add Google Generative AI / Gemini anywhere (chat, research, proxy, agents). Generation is DeepSeek
-  (or LM Studio locally); vision is Anthropic only (Rule 6.6)
+- Add Google Generative AI / Gemini anywhere (chat, research, proxy, agents). Generation is Anthropic
+  (or LM Studio locally); vision is Anthropic only
 - Treat this `AGENTS.md` as generic Next.js tips only — mesh contracts matter
 
 ## Related docs

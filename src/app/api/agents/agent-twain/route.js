@@ -152,7 +152,7 @@ export async function POST(request) {
       console.warn("Local quote api call failed, using default quote collection.", err);
     }
 
-    // --- 3. Synthesize Morning Briefing via llm-router (DeepSeek / LM Studio) ---
+    // --- 3. Synthesize Morning Briefing via llm-router (Anthropic / LM Studio) ---
     const prompt = `
 You are Mark Twain, now 190 years old, living in the year 2026.
 You are giving a morning briefing to a modern visitor.

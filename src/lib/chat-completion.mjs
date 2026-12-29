@@ -1,6 +1,6 @@
 /**
  * Persona chat completions for /api/chat only.
- * Does not touch /api/proxy (llm-router.js).
+ * /api/proxy does not use this file; it goes through llm-router.js.
  * Never copies reasoning_content into the public Twain answer.
  */
 
@@ -10,6 +10,14 @@ export function personaContent(payload) {
   return raw.trim();
 }
 
+/** Runs `complete` again when it returns empty text. Errors are not retried here. */
+export async function withEmptyRetry(complete, attempts = 2) {
+  let text = "";
+  for (let i = 0; i < attempts && !text; i++) text = await complete();
+  return text;
+}
+
+/** OpenAI-compatible path: local LM Studio (LLM_BASE_URL) or LLM_PROVIDER=deepseek. */
 export async function completeChatWithEmptyRetry({
   url,
   apiKey,
@@ -21,8 +29,7 @@ export async function completeChatWithEmptyRetry({
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
   };
-  let lastText = "";
-  for (let i = 0; i < attempts; i++) {
+  return withEmptyRetry(async () => {
     const res = await fetchImpl(url, {
       method: "POST",
       headers,
@@ -30,11 +37,8 @@ export async function completeChatWithEmptyRetry({
     });
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`DeepSeek API error: ${res.status} - ${errText}`);
+      throw new Error(`LLM API error: ${res.status} - ${errText}`);
     }
-    const data = await res.json();
-    lastText = personaContent(data);
-    if (lastText) return lastText;
-  }
-  return lastText;
+    return personaContent(await res.json());
+  }, attempts);
 }

@@ -18,19 +18,22 @@ neutral or corporate voice.
   `src/app/api/**` run as Vercel functions, so this is not a static site.
 - **Retrieval:** Qdrant (`QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION`; production alias `twain_production`).
   Embeddings via DeepInfra `BAAI/bge-m3`, falling back to Hugging Face.
-- **Generation:** DeepSeek (`DEEPSEEK_API_KEY`, a team Shared Environment Variable in Vercel).
+- **Generation:** Anthropic (`ANTHROPIC_API_KEY`, a team Shared Environment Variable in Vercel), default
+  `claude-haiku-4-5`. `ANTHROPIC_MODEL_NAME` or `ANTHROPIC_MODEL` overrides it, for text and vision.
   Do not add Gemini or Google Generative AI anywhere — see `AGENTS.md`. Morning Ritual
   (`/api/agents/agent-twain`) uses the same `llm-router` `completeText` path as the proxy.
-- **Local generation:** `src/lib/llm-router.js` routes between two providers, not one.
-  `LLM_PROVIDER` (`deepseek` | `lmstudio`) wins when set; otherwise Vercel implies DeepSeek and
-  everything else falls back to **LM Studio** at `LM_STUDIO_BASE_URL` (default
+- **Local generation:** `src/lib/llm-router.js` routes between providers.
+  `LLM_PROVIDER` (`anthropic` | `lmstudio` | `deepseek`) wins when set; otherwise Vercel implies
+  Anthropic and everything else falls back to **LM Studio** at `LM_STUDIO_BASE_URL` (default
   `http://127.0.0.1:1234/v1`, model from `LM_STUDIO_MODEL`). `resolveProviderAsync` probes LM
-  Studio with an 800 ms timeout and drops to DeepSeek when it does not answer. This is why a
+  Studio with an 800 ms timeout and drops to Anthropic when it does not answer. This is why a
   laptop with no local model still works, and why a deployment target that is neither Vercel nor
   localhost will try to reach a model server that isn't there.
-- **Vision:** `completeVision` in `src/lib/llm-router.js` uses Anthropic, because DeepSeek V4 is
-  text-only and Blueprint Validator sends drawings through `/api/proxy`. This is the one
-  sanctioned exception; see Rule 6.6 in the engineering playbook's `CONSTITUTION.md`.
+  DeepSeek is never picked automatically.
+- **Chat locally:** `/api/chat` does not probe LM Studio. Set `LLM_BASE_URL`, `LLM_API_KEY` and
+  `LLM_MODEL` to use it; otherwise the route calls Anthropic.
+- **Vision:** `completeVision` in `src/lib/llm-router.js` always uses Anthropic, also when text goes
+  to LM Studio. Blueprint Validator sends drawings through `/api/proxy`.
 - **Persistence:** none is currently wired. Supabase is the intended choice; nothing depends on
   it yet. Do not add Firestore, Firebase Auth, or Firebase Storage — Firebase has been removed.
 - Dev Server habit: Always ensure the development server (`npm run dev` or equivalent) is running
@@ -77,13 +80,13 @@ Neither is the production deploy. A static export cannot serve the route handler
 
 ## What requires .env.local to work
 Retrieval and generation. `src/app/api/chat/route.js` throws an explicit error when `QDRANT_URL`
-or `DEEPSEEK_API_KEY` is missing — that is the intended pattern for anything new. Never add a
+or `ANTHROPIC_API_KEY` is missing — that is the intended pattern for anything new. Never add a
 fallback that returns plausible-looking output when configuration is absent.
 
 ## Paths
 - `src/app/` — App Router pages and layouts
 - `src/components/` — shared UI components
-- `src/lib/llm-router.js` — shared LLM routing behind `/api/proxy` (DeepSeek; Anthropic for vision)
+- `src/lib/llm-router.js` — shared LLM routing behind `/api/proxy` (Anthropic, or LM Studio locally)
 - `src/lib/embeddings.js` — BAAI/bge-m3 embeddings
 - `src/data/` — static content (lyrics, entries)
 - `public/` — static assets, audio in sounds/music/

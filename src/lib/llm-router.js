@@ -1,15 +1,18 @@
 /**
  * Shared LLM routing for the Mark proxy.
  *
- * LLM_PROVIDER (deepseek | lmstudio) wins.
- * Else Vercel → DeepSeek.
- * Else local → LM Studio.
+ * LLM_PROVIDER (anthropic | lmstudio | deepseek) wins.
+ * Else Vercel → Anthropic.
+ * Else local → LM Studio, or Anthropic when LM Studio does not answer.
+ * DeepSeek is used only when LLM_PROVIDER=deepseek asks for it.
  *
  * Client Gemini model names are ignored.
  */
 
 const DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions";
 const DEFAULT_DEEPSEEK_MODEL = "deepseek-v4-flash";
+const DEFAULT_ANTHROPIC_MODEL = "claude-haiku-4-5";
+const PROVIDERS = ["anthropic", "lmstudio", "deepseek"];
 const DEFAULT_LM_STUDIO_URL = "http://127.0.0.1:1234/v1";
 
 function lmStudioBase() {
@@ -19,6 +22,19 @@ function lmStudioBase() {
     process.env.LLM_BASE_URL ||
     DEFAULT_LM_STUDIO_URL
   ).replace(/\/$/, "");
+}
+
+function anthropicApiKey() {
+  return (process.env.ANTHROPIC_API_KEY || "").trim();
+}
+
+/** One model setting for text and vision. */
+export function anthropicModel() {
+  return (
+    (process.env.ANTHROPIC_MODEL_NAME || "").trim() ||
+    (process.env.ANTHROPIC_MODEL || "").trim() ||
+    DEFAULT_ANTHROPIC_MODEL
+  );
 }
 
 function deepseekApiKey() {
@@ -38,22 +54,22 @@ async function lmStudioReachable() {
 
 export function resolveProvider() {
   const override = (process.env.LLM_PROVIDER || "").trim().toLowerCase();
-  if (override === "deepseek" || override === "lmstudio") return override;
+  if (PROVIDERS.includes(override)) return override;
   if (process.env.VERCEL || process.env.VERCEL_ENV) {
-    return "deepseek";
+    return "anthropic";
   }
   return "lmstudio";
 }
 
-/** Local: LM Studio if it answers, else DeepSeek when the key exists (laptop without models). */
+/** Local: LM Studio if it answers, else Anthropic when the key exists (laptop without models). */
 export async function resolveProviderAsync() {
   const override = (process.env.LLM_PROVIDER || "").trim().toLowerCase();
-  if (override === "deepseek" || override === "lmstudio") return override;
+  if (PROVIDERS.includes(override)) return override;
   if (process.env.VERCEL || process.env.VERCEL_ENV) {
-    return "deepseek";
+    return "anthropic";
   }
   if (await lmStudioReachable()) return "lmstudio";
-  if (deepseekApiKey()) return "deepseek";
+  if (anthropicApiKey()) return "anthropic";
   return "lmstudio";
 }
 
@@ -230,17 +246,100 @@ async function openAIChat({ url, apiKey, model, messages, jsonMode, maxTokens })
   return text;
 }
 
+/**
+ * One Messages API call. Returns the trimmed text, which can be empty.
+ * The Messages API rejects empty turns and a conversation that opens with an
+ * assistant turn, so both are dropped here.
+ */
+export async function anthropicChat({ system, messages, maxTokens, temperature }) {
+  const apiKey = anthropicApiKey();
+  if (!apiKey) {
+    throw new Error(
+      "ANTHROPIC_API_KEY is not set (team Shared Environment Variable on Vercel, .env.local locally)"
+    );
+  }
+
+  const turns = messages.filter((m) =>
+    typeof m.content === "string" ? m.content.trim() : m.content?.length
+  );
+  while (turns[0]?.role === "assistant") turns.shift();
+
+  const Anthropic = (await import("@anthropic-ai/sdk")).default;
+  const client = new Anthropic({ apiKey });
+  const body = {
+    model: anthropicModel(),
+    max_tokens: maxTokens,
+    ...(system ? { system } : {}),
+    ...(temperature === undefined ? {} : { temperature }),
+    messages: turns,
+  };
+
+  let response;
+  try {
+    response = await client.messages.create(body);
+  } catch (err) {
+    // Newer Claude models reject sampling parameters; ANTHROPIC_MODEL may name one.
+    const rejected =
+      err?.status === 400 && "temperature" in body && /temperature/i.test(err.message || "");
+    if (!rejected) throw err;
+    delete body.temperature;
+    response = await client.messages.create(body);
+  }
+
+  return (response.content || [])
+    .filter((block) => block.type === "text")
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
+}
+
+function isJson(text) {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Claude has no json_object mode and may wrap JSON in a markdown fence. Return the bare JSON. */
+export function unfenceJson(text) {
+  if (isJson(text)) return text;
+  const inner = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim();
+  return inner && isJson(inner) ? inner : text;
+}
+
+function wantsJson(config) {
+  return config?.responseMimeType === "application/json" || Boolean(config?.responseSchema);
+}
+
+async function anthropicFromGemini({ contents, config, maxTokens, temperature, emptyError }) {
+  const { system, messages } = geminiContentsToAnthropic(contents, config);
+  const text = await anthropicChat({ system, messages, maxTokens, temperature });
+  if (!text) throw new Error(emptyError);
+  return wantsJson(config) ? unfenceJson(text) : text;
+}
+
 export async function completeText({ contents, config, maxTokens = 4096 }) {
   const provider = await resolveProviderAsync();
-  const jsonMode =
-    config?.responseMimeType === "application/json" || Boolean(config?.responseSchema);
+  if (provider === "anthropic") {
+    return anthropicFromGemini({
+      contents,
+      config,
+      maxTokens,
+      temperature: 0.2,
+      emptyError: "LLM returned empty content",
+    });
+  }
+
+  const jsonMode = wantsJson(config);
   const messages = geminiContentsToOpenAIMessages(contents, config);
 
   if (provider === "deepseek") {
     const apiKey = deepseekApiKey();
     if (!apiKey) {
       throw new Error(
-        "DEEPSEEK_API_KEY (or LLM_API_KEY) required on Vercel / when LLM_PROVIDER=deepseek"
+        "DEEPSEEK_API_KEY (or LLM_API_KEY) required when LLM_PROVIDER=deepseek"
       );
     }
     const model =
@@ -281,33 +380,10 @@ export async function completeText({ contents, config, maxTokens = 4096 }) {
 }
 
 export async function completeVision({ contents, config, maxTokens = 4096 }) {
-  const apiKey = (process.env.ANTHROPIC_API_KEY || "").trim();
-  if (!apiKey) {
-    throw new Error(
-      "This request includes an image. DeepSeek V4 is text-only; set ANTHROPIC_API_KEY for vision (Blueprint)."
-    );
-  }
-
-  const Anthropic = (await import("@anthropic-ai/sdk")).default;
-  const client = new Anthropic({ apiKey });
-  const model =
-    process.env.ANTHROPIC_MODEL_NAME ||
-    process.env.ANTHROPIC_MODEL ||
-    "claude-haiku-4-5";
-  const { system, messages } = geminiContentsToAnthropic(contents, config);
-
-  const response = await client.messages.create({
-    model,
-    max_tokens: maxTokens,
-    ...(system ? { system } : {}),
-    messages,
+  return anthropicFromGemini({
+    contents,
+    config,
+    maxTokens,
+    emptyError: "Vision model returned empty content",
   });
-
-  const text = response.content
-    ?.filter((block) => block.type === "text")
-    .map((block) => block.text)
-    .join("\n")
-    .trim();
-  if (!text) throw new Error("Vision model returned empty content");
-  return text;
 }
