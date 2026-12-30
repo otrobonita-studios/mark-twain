@@ -98,6 +98,6 @@ test("throws on a non-OK completion instead of mapping it to an empty answer", a
         body: { model: "deepseek-v4-flash", messages: [] },
         fetchImpl,
       }),
-    /DeepSeek API error: 503/,
+    /LLM API error: 503/,
   );
 });
